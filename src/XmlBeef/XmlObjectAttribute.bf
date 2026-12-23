@@ -226,7 +226,8 @@ public interface IXmlSerializable
 	/// @brief Fill this object's fields from `element`.
 	/// @param element The element to read.
 	/// @param allocator Where the objects the read creates (Strings, nested objects, Lists) come from,
-	/// for example a `scope BumpAllocator`; null for the heap, and then this object owns them.
+	/// for example a `scope BumpAllocator`; null for the heap, and then this object owns them. With an
+	/// allocator the types read declare their fields without `~ delete _` (see XmlSerializer.Read).
 	/// @return .Ok, or the first error, located in the source when the document has positions.
 	Result<void, XmlParseError> XmlRead(XmlNode element, ITypedAllocator allocator = null) mut;
 

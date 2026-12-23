@@ -87,8 +87,11 @@ public struct XmlValueWriter
 
 	/// @brief Write `text`; nothing changes when the value is the same.
 	/// @param text The value as text.
-	public void Set(StringView text)
+	/// @return .Ok, or an error for text XML cannot hold (a control character, ill-formed UTF-8): it is
+	/// the user's data, so not a programming error as for XmlNode's setters.
+	public Result<void, XmlParseError> Set(StringView text)
 	{
+		Try!(XmlBind.CheckWritable(mElement, mName, text));
 		switch (mTarget)
 		{
 		case .Attribute:
@@ -98,6 +101,7 @@ public struct XmlValueWriter
 		case .Text:
 			XmlBind.ReplaceText(mElement, text);
 		}
+		return .Ok;
 	}
 
 	/// @brief Remove the value (a null String, a converter that writes nothing): the attribute, the child
@@ -335,6 +339,14 @@ public static class XmlBind
 		if (!element.Document.SourceName.IsEmpty)
 			error.SetSource(element.Document.SourceName);
 		return error;
+	}
+
+	/// Whether a value can be written: text XML allows (XmlDocument.IsValidText).
+	internal static Result<void, XmlParseError> CheckWritable(XmlNode element, StringView name, StringView text)
+	{
+		if (XmlDocument.IsValidText(text))
+			return .Ok;
+		return .Err(MakeError(element, -1, name, "the value contains a character XML does not allow, or is not UTF-8", .InvalidValue));
 	}
 
 	static XmlParseError Missing(XmlNode element, StringView what)

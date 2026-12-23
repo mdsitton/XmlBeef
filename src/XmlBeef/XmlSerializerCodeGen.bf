@@ -420,7 +420,7 @@ public static class XmlSerializerCodeGen
 	{
 		code.AppendF("{0}{{\n{0}\tlet _t = scope String();\n{0}\tbool _has = true;\n", indent);
 		EmitFormat(code, scope $"{indent}\t", source, type, kind, converter, naming);
-		code.AppendF("{0}\tif (_has)\n{0}\t\t_w.Set(_t);\n{0}\telse\n{0}\t\t_w.Remove();\n{0}}}\n", indent);
+		code.AppendF("{0}\tif (_has)\n{0}\t\tTry!(_w.Set(_t));\n{0}\telse\n{0}\t\t_w.Remove();\n{0}}}\n", indent);
 	}
 
 	/// The code that finds a scalar's value into `_r` (current name first, then aliases).
@@ -517,7 +517,7 @@ public static class XmlSerializerCodeGen
 		code.AppendF("\t\tif (this.{} == null)\n\t\t\t_w.Remove();\n\t\telse\n\t\t{{\n\t\t\tlet _all = scope String();\n\t\t\tfor (let _e in this.{})\n\t\t\t{{\n", name, name);
 		code.Append("\t\t\t\tlet _t = scope String();\n\t\t\t\tbool _has = true;\n");
 		EmitFormat(code, "\t\t\t\t", "_e", plan.mElement, plan.mElementKind, plan.mElementConverter, CaseNaming(plan));
-		code.Append("\t\t\t\tif (!_has)\n\t\t\t\t\tcontinue;\n\t\t\t\tif (_all.Length > 0)\n\t\t\t\t\t_all.Append(' ');\n\t\t\t\t_all.Append(_t);\n\t\t\t}\n\t\t\t_w.Set(_all);\n\t\t}\n\t}\n");
+		code.Append("\t\t\t\tif (!_has)\n\t\t\t\t\tcontinue;\n\t\t\t\tif (_all.Length > 0)\n\t\t\t\t\t_all.Append(' ');\n\t\t\t\t_all.Append(_t);\n\t\t\t}\n\t\t\tTry!(_w.Set(_all));\n\t\t}\n\t}\n");
 	}
 
 	/// A List as repeated child elements (scalars as their text, objects as themselves), inside a

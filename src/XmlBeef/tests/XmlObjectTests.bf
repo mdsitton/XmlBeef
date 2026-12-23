@@ -436,6 +436,38 @@ static class XmlObjectTests
 		Test.Assert(again.link == "#a" && (again.shapes[1] as TestGroup).children.Count == 1);
 	}
 
+	/// Data XML cannot hold (a control character, ill-formed UTF-8) is an error of the write, wherever the
+	/// value goes; the same characters in XmlNode's setters are a programming error.
+	[Test]
+	public static void Write_DataXmlCannotHold()
+	{
+		static void Rejects<T>(T source) where T : class, IXmlSerializable
+		{
+			Test.Assert(XmlSerializer.Write(source, scope String()) case .Err(let error) && error.mKind == .InvalidValue);
+		}
+		for (let bad in StringView[]("a\x01b", "\xFF", "\u{FFFE}"))
+		{
+			let shown = scope TestShown();
+			shown.label.Set(bad);
+			Rejects(shown);
+			let value = scope TestSettings();
+			value.appSettings = new .();
+			value.appSettings.Add(new .("key"), new .(bad));
+			Rejects(value);
+			let key = scope TestSettings();
+			key.appSettings = new .();
+			key.appSettings.Add(new .(bad), new .("value"));
+			Rejects(key);
+			let element = scope TestSettings();
+			element.byNumber = new .();
+			element.byNumber.Add(1, new .(bad));
+			Rejects(element);
+		}
+		let shown = scope TestShown();
+		shown.label.Set("tab\t and \u{1F600}");
+		Test.Assert(XmlSerializer.Write(shown, scope String()) case .Ok);
+	}
+
 	[Test]
 	public static void Object_ShowGenerated()
 	{

@@ -253,9 +253,12 @@ public class XmlMapWriter
 	/// @param key The key's text.
 	/// @param typeName TypedEntries: the value type's element name.
 	/// @param text The value's text.
-	/// @return .Ok, or an error for a key that cannot be a name (KeysAsNames, Attributes).
+	/// @return .Ok, or an error for a key that cannot be a name (KeysAsNames, Attributes), or a key or
+	/// value with a character XML does not allow.
 	public Result<void, XmlParseError> SetScalar(StringView key, StringView typeName, StringView text)
 	{
+		Try!(XmlBind.CheckWritable(mContainer, default, key));
+		Try!(XmlBind.CheckWritable(mContainer, default, text));
 		switch (mStyle)
 		{
 		case .Attributes:
@@ -283,9 +286,11 @@ public class XmlMapWriter
 	/// @param key The key's text.
 	/// @param typeName The object's element name (TypedEntries).
 	/// @param namespaceUri The object's namespace (TypedEntries; empty: the dictionary's).
-	/// @return The element, or an error for a key that cannot be a name (KeysAsNames).
+	/// @return The element, or an error for a key that cannot be a name (KeysAsNames) or has a character
+	/// XML does not allow.
 	public Result<XmlNode, XmlParseError> ObjectElement(StringView key, StringView typeName, StringView namespaceUri)
 	{
+		Try!(XmlBind.CheckWritable(mContainer, default, key));
 		switch (mStyle)
 		{
 		case .KeyValueElements:
