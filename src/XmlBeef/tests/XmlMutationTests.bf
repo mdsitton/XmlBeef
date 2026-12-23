@@ -67,6 +67,23 @@ static class XmlMutationTests
 		Test.Assert(doc.Write(.. scope String()) == "<r><b>t</b><a/></r>\n<!--c-->\n");
 	}
 
+	/// The DOCTYPE comes before the root element: the root does not move before it.
+	[Test]
+	public static void Move_TheRootStaysAfterTheDocType()
+	{
+		let doc = scope XmlDocument();
+		Test.Assert(doc.Read("<!--a--><!DOCTYPE r><!--b--><r/><!--c-->") case .Ok);
+		let a = doc.DocumentNode.FirstChild;
+		let docType = doc.DocType;
+		let b = docType.NextSibling;
+		let c = doc.DocumentNode.LastChild;
+		Test.Assert(!doc.Root.MoveBefore(docType) && !doc.Root.MoveBefore(a) && !doc.Root.MoveAfter(a));
+		Test.Assert(doc.Root.MoveAfter(docType) && doc.Root.MoveAfter(c) && doc.Root.MoveBefore(b));
+		Test.Assert(b.MoveBefore(docType) && c.MoveBefore(a));
+		let output = doc.Write(.. scope String());
+		Test.Assert(output == "<!--c-->\n<!--a-->\n<!--b-->\n<!DOCTYPE r>\n<r/>\n", output);
+	}
+
 	[Test]
 	public static void Names_AndValues()
 	{

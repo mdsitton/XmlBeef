@@ -552,7 +552,11 @@ public class XmlDocument
 				kept.mSource = mSourceName;
 				mErrors.Add(kept);
 				if (reader.IsStopped)
+				{
+					if (preserve)
+						CaptureStop(reader, current);
 					return .Err(mErrors[0]);
+				}
 				continue;
 			}
 			let event = next.Get();

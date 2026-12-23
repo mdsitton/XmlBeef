@@ -203,6 +203,28 @@ extension XmlDocument
 		mLastEnd = Math.Max(mStyleEnds.PopBack(), style.mEnd);
 	}
 
+	/// Collect-errors stopped the read (a limit, MaxErrors) with `current` and the elements around it
+	/// (mNodeStack) open: each ends where the reading did, without an end tag, and what was not read is the
+	/// document's tail. An unchanged document then writes back as it was.
+	void CaptureStop(XmlReader reader, uint32 current)
+	{
+		CaptureBegin(reader);
+		uint32 id = current;
+		while (id != 0)
+		{
+			ref XmlNodeStyle style = ref mNodeStyles[id];
+			// (One from an entity keeps the reference's range)
+			if (!style.mFlags.HasFlag(.InEntity))
+			{
+				style.mInnerTail = mLastEnd;
+				style.mEndTagStart = mLastEnd;
+				style.mEnd = mLastEnd;
+			}
+			id = mNodes[id].mParent;
+		}
+		mTailStart = mLastEnd;
+	}
+
 	// Marking changes (the mutation API calls these; nothing happens without PreserveStyle)
 
 	/// Marks part of a node to be regenerated, and its ancestors as changed below.

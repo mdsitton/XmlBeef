@@ -95,7 +95,7 @@ extension XmlNode
 	/// @param parent An element, or the document node, of the same document.
 	/// @return False, changing nothing, if the move is not possible: `parent` is invalid, in another
 	/// document, this node or under it, or cannot hold this node (text in the document node, a second
-	/// root element).
+	/// root element, the root element before the DOCTYPE).
 	public bool MoveInto(XmlNode parent)
 	{
 		CheckChild();
@@ -302,7 +302,13 @@ extension XmlNode
 		Link(id, parent, sibling, before);
 		// The text before it belonged to its old place
 		if (mDocument.mPreserve)
-			mDocument.NodeStyle(id).mFlags |= .LeadingDirty;
+		{
+			ref XmlNodeStyle style = ref mDocument.NodeStyle(id);
+			style.mFlags |= .LeadingDirty;
+			// Nor can a reference stand outside the root: what it produced is written instead
+			if (parent == 0 && style.mFlags.HasFlag(.InEntity))
+				style.mFlags |= .ValueDirty;
+		}
 		if (parent == 0 && mDocument.mNodes[id].mKind == .Element)
 			mDocument.mRoot = id;
 		mDocument.ResolveNamespaces(id);
@@ -317,6 +323,15 @@ extension XmlNode
 		if (!CanMoveUnder(XmlNode(mDocument, parent)))
 			return false;
 		uint32 id = mId;
+		if (parent == 0 && Record.mKind == .Element && mDocument.mDocType != 0)
+		{
+			// The root element cannot come before the DOCTYPE
+			uint32 next = before ? sibling.mId : mDocument.mNodes[sibling.mId].mNextSibling;
+			while (next != 0 && next != mDocument.mDocType)
+				next = mDocument.mNodes[next].mNextSibling;
+			if (next != 0)
+				return false;
+		}
 		mDocument.MarkLeaving(id);
 		mDocument.Unlink(id);
 		Moved(id, parent, sibling.mId, before);

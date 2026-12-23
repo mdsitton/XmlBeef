@@ -114,6 +114,59 @@ static class XmlPreserveTests
 		AssertWritten(doc, "<r><b/><a x='1'/></r>");
 	}
 
+	/// A reference stands only in content: what it produced is written out when it leaves the root.
+	[Test]
+	public static void Moves_OutOfTheRootExpandReferences()
+	{
+		let doc = ReadPreserved(scope .(), "<!DOCTYPE a [<!ENTITY e \"<!--c-->\"><!ENTITY p \"<?p d?>\">]>\n<a>&e;&p;<b/></a>");
+		Test.Assert(doc.Root.FirstChild.MoveBefore(doc.Root));
+		Test.Assert(doc.Root.FirstChild.MoveInto(doc.DocumentNode));
+		AssertWritten(doc, "<!DOCTYPE a [<!ENTITY e \"<!--c-->\"><!ENTITY p \"<?p d?>\">]>\n<!--c-->\n<a><b/></a>\n<?p d?>");
+	}
+
+	/// A read with errors kept writes its source back once, also when it stopped early: what was not read
+	/// follows what was.
+	[Test]
+	public static void CollectErrors_StoppedReadsKeepTheSource()
+	{
+		StringView[?] inputs = .(
+			"<a><b>1</b><c x></c><d>2</d></a>\n<!--end-->\n",
+			"<?xml version='1.0'?>\n<!DOCTYPE a [<!ENTITY e \"<i>x</i>\">]>\n<a> <b k='v' >&e;<c><d><e/></d></c></b >&bad;</a>\n",
+			"<a><b>1</b><!-- a -- b --> t",
+			"<!-- x -- y --><a/>",
+			"<a><b><c>\n");
+		for (let input in inputs)
+		{
+			for (int max in 1...4)
+			{
+				for (int depth in 1...5)
+				{
+					var config = Preserve();
+					config.CollectErrors = true;
+					config.MaxErrors = max;
+					config.MaxDepth = depth;
+					let doc = scope XmlDocument();
+					Test.Assert(doc.Read(input, config) case .Err);
+					let output = doc.Write(.. scope String());
+					if (output != input)
+						Test.FatalError(scope $"`{input}` (MaxErrors {max}, MaxDepth {depth}) was written as `{output}`");
+				}
+			}
+		}
+		// An edit is written where it was made, before what was not read
+		var config = Preserve();
+		config.CollectErrors = true;
+		config.MaxErrors = 1;
+		let doc = scope XmlDocument();
+		Test.Assert(doc.Read("<a><b>1</b><c x></c></a>", config) case .Err);
+		doc.Root.FirstChild.SetText("2");
+		doc.Root.AddElement("n");
+		Test.Assert(doc.Write(.. scope String()) == "<a><b>2</b><n/><c x></c></a>", doc.Write(.. scope String()));
+		// Input that is no text at all has no source to write
+		Test.Assert(doc.Read("<a>\xFF</a>", config) case .Err);
+		doc.Write(.. scope String());
+	}
+
 	[Test]
 	public static void Entities_ReferenceKeptUntilItsContentChanges()
 	{
