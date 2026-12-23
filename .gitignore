@@ -29,6 +29,7 @@ bench/compare/java/build/
 bench/compare/java/.gradle/
 bench/compare/js/node_modules/
 bench/compare/python/.venv/
+__pycache__/
 bench/compare/zig/.zig-cache/
 bench/compare/zig/zig-out/
 bench/compare/c/build/
