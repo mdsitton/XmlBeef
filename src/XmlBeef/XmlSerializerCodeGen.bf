@@ -339,10 +339,11 @@ public static class XmlSerializerCodeGen
 			else
 				code.AppendF("{}{} = {};\n", indent, target, value);
 		case .Float:
+			StringView convert = type == typeof(float) ? "ToFloat" : "ToDouble";
 			if (toList)
-				code.AppendF("{}{}.Add((.)Try!(XmlBeef.XmlBind.ToDouble(_r)));\n", indent, target);
+				code.AppendF("{}{}.Add(Try!(XmlBeef.XmlBind.{}(_r)));\n", indent, target, convert);
 			else
-				code.AppendF("{}{} = (.)Try!(XmlBeef.XmlBind.ToDouble(_r));\n", indent, target);
+				code.AppendF("{}{} = Try!(XmlBeef.XmlBind.{}(_r));\n", indent, target, convert);
 		case .Bool:
 			if (toList)
 				code.AppendF("{}{}.Add(Try!(XmlBeef.XmlBind.ToBool(_r)));\n", indent, target);
@@ -392,7 +393,7 @@ public static class XmlSerializerCodeGen
 			else
 				code.AppendF("{}XmlBeef.XmlBind.AppendInteger(_t, (int64){});\n", indent, source);
 		case .Float:
-			code.AppendF("{}XmlBeef.XmlBind.AppendDouble(_t, (double){});\n", indent, source);
+			code.AppendF("{}XmlBeef.XmlBind.{}(_t, {});\n", indent, type == typeof(float) ? "AppendFloat" : "AppendDouble", source);
 		case .Bool:
 			code.AppendF("{}XmlBeef.XmlBind.AppendBool(_t, {});\n", indent, source);
 		case .String:
@@ -407,20 +408,34 @@ public static class XmlSerializerCodeGen
 				AppendLiteral(code, ApplyNaming(field.Name, naming, .. scope .()));
 				code.Append(");\n");
 			}
-			code.AppendF("{}}}\n", indent);
+			code.AppendF("{0}default: return .Err(XmlBeef.XmlBind.NoCase(_node, \"{1}\", (int64){2}));\n{0}}}\n", indent, type.GetFullName(.. scope .()), source);
 		case .Converter:
 			code.AppendF("{}if (!{}.Write({}, _t))\n{}\t_has = false;\n", indent, converter.GetFullName(.. scope .()), source, indent);
 		default:
 		}
 	}
 
-	/// Writes `source` through the XmlValueWriter `_w`: its text, or a removal when it has none.
+	/// Writes `source` through the XmlValueWriter `_w`: its text, or a removal when it has none. A number,
+	/// boolean or enum name that is there already in another form (`10.0`, `1` for true) stays.
 	[Comptime]
 	static void EmitSet(String code, StringView indent, StringView source, Type type, Kind kind, Type converter, XmlNaming naming)
 	{
-		code.AppendF("{0}{{\n{0}\tlet _t = scope String();\n{0}\tbool _has = true;\n", indent);
+		switch (kind)
+		{
+		case .Integer:
+			code.AppendF("{}if (!_w.Holds(({}){}))\n", indent, IsUInt64(type) ? "uint64" : "int64", source);
+		case .Float, .Bool:
+			code.AppendF("{}if (!_w.Holds({}))\n", indent, source);
+		default:
+		}
+		code.AppendF("{0}{{\n{0}\tlet _t = scope String();\n", indent);
+		if (kind != .Enum)
+			code.AppendF("{}\tbool _has = true;\n", indent);
 		EmitFormat(code, scope $"{indent}\t", source, type, kind, converter, naming);
-		code.AppendF("{0}\tif (_has)\n{0}\t\tTry!(_w.Set(_t));\n{0}\telse\n{0}\t\t_w.Remove();\n{0}}}\n", indent);
+		if (kind == .Enum)
+			code.AppendF("{0}\tif (!_w.HoldsName(_t))\n{0}\t\tTry!(_w.Set(_t));\n{0}}}\n", indent);
+		else
+			code.AppendF("{0}\tif (_has)\n{0}\t\tTry!(_w.Set(_t));\n{0}\telse\n{0}\t\t_w.Remove();\n{0}}}\n", indent);
 	}
 
 	/// The code that finds a scalar's value into `_r` (current name first, then aliases).
@@ -546,9 +561,11 @@ public static class XmlSerializerCodeGen
 		if (plan.mRole == .ChildObjects)
 		{
 			let typeName = plan.mElement.GetFullName(.. scope .());
+			// Added before reading, so that what it read is in the list, for its owner to free, even if
+			// reading the rest fails
 			if (plan.mElement.IsValueType)
-				code.AppendF("\t\t\t\t{0} _o = .();\n\t\t\t\tTry!(_o.XmlRead(_c, _alloc));\n\t\t\t\tthis.{1}.Add(_o);\n", typeName, name);
-			else // added before reading, so the list owns it even if reading fails
+				code.AppendF("\t\t\t\tthis.{0}.Add(.());\n\t\t\t\tTry!(this.{0}[this.{0}.Count - 1].XmlRead(_c, _alloc));\n", name);
+			else
 				code.AppendF("\t\t\t\tlet _o = {0};\n\t\t\t\tthis.{1}.Add(_o);\n\t\t\t\tTry!(_o.XmlRead(_c, _alloc));\n", NewExpr(typeName, "", .. scope .()), name);
 		}
 		else
@@ -673,7 +690,7 @@ public static class XmlSerializerCodeGen
 			code.Append("case ");
 			AppendLiteral(code, ElementName(type, .. scope .()));
 			if (type.IsValueType)
-				code.AppendF(":\n\t{0} _o = .();\n\tTry!(_o.XmlRead(_c, _alloc));\n\tthis.{1}.Add(_o);\n", typeName, fieldName);
+				code.AppendF(":\n\tthis.{0}.Add(.());\n\tTry!(this.{0}[this.{0}.Count - 1].XmlRead(_c, _alloc));\n", fieldName);
 			else
 				code.AppendF(":\n\tlet _o = {0};\n\tthis.{1}.Add(_o);\n\tTry!(_o.XmlRead(_c, _alloc));\n", NewExpr(typeName, "", .. scope .()), fieldName);
 		}

@@ -1,5 +1,7 @@
 using System;
 using System.Collections;
+using FormatCore;
+using internal FormatCore;
 using internal XmlBeef;
 
 namespace XmlBeef;
@@ -102,6 +104,84 @@ public struct XmlValueWriter
 			XmlBind.ReplaceText(mElement, text);
 		}
 		return .Ok;
+	}
+
+	/// The value there now, if there is one.
+	bool TryGet(out XmlValueRef value)
+	{
+		value = default;
+		Result<bool, XmlParseError> found = false;
+		switch (mTarget)
+		{
+		case .Attribute:
+			// (One the DTD supplied is not written there)
+			found = XmlBind.FindAttribute(mElement, mName, mNamespace, false, out value);
+			if (found case .Ok(true) && !mElement.Attributes[value.mAttribute].IsSpecified)
+				return false;
+		case .Element:
+			if (XmlBind.FindElement(mElement, mName, mNamespace, false, let child) case .Ok(true))
+				found = XmlBind.FindText(child, false, out value);
+		case .Text:
+			found = XmlBind.FindText(mElement, false, out value);
+		}
+		return found case .Ok(true);
+	}
+
+	/// @brief Whether the value there now reads as `v`, however it is written (`+5`, `007`): it is then left
+	/// as it is.
+	/// @param v The value.
+	/// @return Whether it does.
+	public bool Holds(int64 v)
+	{
+		return TryGet(let value) && XmlBind.ToInteger(value, int64.MinValue, int64.MaxValue) case .Ok(v);
+	}
+
+	/// @brief The same for a uint64.
+	/// @param v The value.
+	/// @return Whether it does.
+	public bool Holds(uint64 v)
+	{
+		return TryGet(let value) && XmlBind.ToUInt64(value) case .Ok(v);
+	}
+
+	/// @brief The same for a double (`10.0`, `1e1`); a negative zero is not a zero.
+	/// @param v The value.
+	/// @return Whether it does.
+	public bool Holds(double v)
+	{
+		if (!TryGet(let value))
+			return false;
+		if (XmlBind.ToDouble(value) case .Ok(let held))
+			return held.IsNaN ? v.IsNaN : (held == v && FloatBits.IsNegative(held) == FloatBits.IsNegative(v));
+		return false;
+	}
+
+	/// @brief The same for a float.
+	/// @param v The value.
+	/// @return Whether it does.
+	public bool Holds(float v)
+	{
+		if (!TryGet(let value))
+			return false;
+		if (XmlBind.ToFloat(value) case .Ok(let held))
+			return held.IsNaN ? v.IsNaN : (held == v && FloatBits.IsNegative(held) == FloatBits.IsNegative(v));
+		return false;
+	}
+
+	/// @brief The same for a boolean (`1` is true).
+	/// @param v The value.
+	/// @return Whether it does.
+	public bool Holds(bool v)
+	{
+		return TryGet(let value) && XmlBind.ToBool(value) case .Ok(v);
+	}
+
+	/// @brief Whether the value there now is the enum name `name`, with whitespace around it or not.
+	/// @param name The case's name.
+	/// @return Whether it is.
+	public bool HoldsName(StringView name)
+	{
+		return TryGet(let value) && XmlBind.EnumText(value) == name;
 	}
 
 	/// @brief Remove the value (a null String, a converter that writes nothing): the attribute, the child
@@ -621,9 +701,33 @@ public static class XmlBind
 	/// @return The number, or the error.
 	public static Result<double, XmlParseError> ToDouble(XmlValueRef value)
 	{
-		if (XmlValueParser.TryParseDouble(value.mText, let number))
-			return number;
-		return .Err(value.MakeError(scope $"expected a number, found `{value.mText}`"));
+		if (!XmlValueParser.TryParseDouble(value.mText, let number))
+			return .Err(value.MakeError(scope $"expected a number, found `{value.mText}`"));
+		if (number.IsInfinity && !IsInfinityText(value.mText))
+			return .Err(value.MakeError(scope $"{Trim(value.mText)} is outside the range of a double"));
+		return number;
+	}
+
+	/// @brief The value as a float, rounded once (from the text: through a double, `7.038531e-26` would
+	/// round twice).
+	/// @param value The value.
+	/// @return The number, or the error.
+	public static Result<float, XmlParseError> ToFloat(XmlValueRef value)
+	{
+		if (!XmlValueParser.TryParseDouble(value.mText, let wide))
+			return .Err(value.MakeError(scope $"expected a number, found `{value.mText}`"));
+		float number = (float)wide;
+		if (wide.IsFinite && DecimalParse.ParseFloat32(Trim(value.mText), let single, false))
+			number = single;
+		if (number.IsInfinity && !IsInfinityText(value.mText))
+			return .Err(value.MakeError(scope $"{Trim(value.mText)} is outside the range of a float"));
+		return number;
+	}
+
+	/// Whether a number's text is one of the infinities, not a number too large.
+	static bool IsInfinityText(StringView text)
+	{
+		return Trim(text).EndsWith("INF");
 	}
 
 	/// @brief The value as a boolean (`true`, `false`, `1`, `0`).
@@ -684,6 +788,27 @@ public static class XmlBind
 			output.Append(v > 0 ? "INF" : "-INF");
 		else
 			v.ToString(output);
+	}
+
+	/// @brief Append a float in its own shortest form (`0.1`, not the double's `0.10000000149011612`).
+	/// @param output The text.
+	/// @param v The value.
+	public static void AppendFloat(String output, float v)
+	{
+		if (v.IsFinite)
+			v.ToString(output);
+		else
+			AppendDouble(output, v);
+	}
+
+	/// @brief The error for an enum value that is none of its cases, which has no name to write.
+	/// @param element The element being written.
+	/// @param enumName The enum.
+	/// @param value The value.
+	/// @return An InvalidValue error.
+	public static XmlParseError NoCase(XmlNode element, StringView enumName, int64 value)
+	{
+		return MakeError(element, -1, default, scope $"{value} is none of the cases of {enumName}", .InvalidValue);
 	}
 
 	/// @brief Append `true` or `false`.

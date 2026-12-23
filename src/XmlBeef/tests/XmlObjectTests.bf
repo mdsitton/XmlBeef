@@ -468,6 +468,69 @@ static class XmlObjectTests
 		Test.Assert(XmlSerializer.Write(shown, scope String()) case .Ok);
 	}
 
+	/// A number, boolean or enum name that says the same another way (`10.0`, ` +5 `, `1` for true) is not a
+	/// change: the document keeps it, as it keeps the rest of its style.
+	[Test]
+	public static void Write_SameValuesKeepTheirText()
+	{
+		const String input = "<measures ratio='0.1' wide='10.0' count=' +5 ' big='007' on='1' level=' info ' list='1.50  2'><length>\n 2.50e1 </length><text> 1 </text></measures>";
+		var config = XmlReadConfig();
+		config.MetadataMode = .PreserveStyle;
+		let doc = scope XmlDocument();
+		Test.Assert(doc.Read(input, config) case .Ok);
+		let measures = scope TestMeasures();
+		Test.Assert(measures.XmlRead(doc.Root) case .Ok);
+		Test.Assert(measures.XmlWrite(doc.Root) case .Ok);
+		let same = doc.Write(.. scope String());
+		Test.Assert(same.StartsWith("<measures ratio='0.1' wide='10.0' count=' +5 ' big='007' on='1' level=' info ' ") && same.EndsWith("<length>\n 2.50e1 </length><text> 1 </text></measures>"), same);
+		// What changed is written, a float in its own shortest digits
+		measures.Ratio = 0.3f;
+		measures.Wide = 11;
+		measures.Count = -5;
+		measures.Big = 8;
+		measures.On = false;
+		measures.Level = .Debug;
+		measures.Length = 1e-7f;
+		Test.Assert(measures.XmlWrite(doc.Root) case .Ok);
+		let changed = doc.Write(.. scope String());
+		Test.Assert(changed.StartsWith("<measures ratio='0.3' wide='11' count='-5' big='8' on='false' level='debug' "), changed);
+		let back = scope TestMeasures();
+		Test.Assert(XmlSerializer.Read(changed, back) case .Ok && back.Ratio == 0.3f && back.Length == 1e-7f);
+	}
+
+	/// Floats round once, from the text; a number outside a float's range is an error, as for integers.
+	[Test]
+	public static void Read_FloatRange()
+	{
+		let measures = scope TestMeasures();
+		Test.Assert(XmlSerializer.Read("<measures ratio='7.038531e-26' list='INF -INF 3.4e38'/>", measures) case .Ok);
+		float ratio = measures.Ratio;
+		Test.Assert(*(uint32*)&ratio == 0x15AE43FD);
+		Test.Assert(measures.List[0].IsPositiveInfinity && measures.List[1].IsNegativeInfinity && measures.List[2] == 3.4e38f);
+		ExpectError(XmlSerializer.Read("<measures ratio='1e300'/>", measures), .InvalidValue, "outside the range of a float");
+		ExpectError(XmlSerializer.Read("<measures list='1 -1e39'/>", measures), .InvalidValue, "outside the range of a float");
+		ExpectError(XmlSerializer.Read("<measures wide='1e400'/>", measures), .InvalidValue, "outside the range of a double");
+	}
+
+	/// An enum value that is no case has no name to write.
+	[Test]
+	public static void Write_EnumValueThatIsNoCase()
+	{
+		let measures = scope TestMeasures();
+		measures.Level = (TestLevel)9;
+		ExpectError(XmlSerializer.Write(measures, scope String()), .InvalidValue, "9 is none of the cases");
+	}
+
+	/// A struct item that fails midway is in the list with what it read, for the list's owner to free
+	/// (test-leaks.sh finds it otherwise).
+	[Test]
+	public static void Lists_StructItemsThatFailMidway()
+	{
+		let people = scope TestPeople();
+		Test.Assert(XmlSerializer.Read("<people><person name='a name long enough to be on the heap by itself' age='1'/><person name='another name as long as that, or longer' age='x'/></people>", people) case .Err);
+		Test.Assert(people.List.Count == 2 && people.List[0].age == 1 && people.List[1].name.StartsWith("another"));
+	}
+
 	[Test]
 	public static void Object_ShowGenerated()
 	{
@@ -477,6 +540,34 @@ static class XmlObjectTests
 		let shown = scope TestShown();
 		Test.Assert(XmlSerializer.Read("<shown label='a \"b\"'/>", shown) case .Ok && shown.label == "a \"b\"");
 	}
+}
+
+[XmlObject(Name = "measures", Naming = .KebabCase)]
+class TestMeasures
+{
+	public float Ratio;
+	public double Wide;
+	public int32 Count;
+	public uint64 Big;
+	public bool On;
+	public TestLevel Level;
+	[XmlAttribute] public List<float> List ~ delete _;
+	[XmlElement] public float Length;
+	[XmlElement] public int32 Text;
+}
+
+/// A struct that holds a String, freed by the object that has the list
+[XmlObject(Name = "person")]
+struct TestPerson
+{
+	public String name;
+	public int32 age;
+}
+
+[XmlObject(Name = "people")]
+class TestPeople
+{
+	public List<TestPerson> List ~ { if (_ != null) { for (let person in _) delete person.name; delete _; } };
 }
 
 [XmlObject(Name = "shown", ShowGenerated = true)]
