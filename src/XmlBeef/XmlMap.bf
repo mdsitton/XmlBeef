@@ -253,9 +253,10 @@ public class XmlMapWriter
 	/// @param key The key's text.
 	/// @param typeName TypedEntries: the value type's element name.
 	/// @param text The value's text.
+	/// @param kind What it is: a value there that says the same another way stays.
 	/// @return .Ok, or an error for a key that cannot be a name (KeysAsNames, Attributes), or a key or
 	/// value with a character XML does not allow.
-	public Result<void, XmlParseError> SetScalar(StringView key, StringView typeName, StringView text)
+	public Result<void, XmlParseError> SetScalar(StringView key, StringView typeName, StringView text, XmlScalarKind kind = .Text)
 	{
 		Try!(XmlBind.CheckWritable(mContainer, default, key));
 		Try!(XmlBind.CheckWritable(mContainer, default, text));
@@ -264,20 +265,20 @@ public class XmlMapWriter
 		case .Attributes:
 			Try!(CheckName(key));
 			MarkUsed(key);
-			XmlBind.SetAttribute(mContainer, key, "", text);
+			XmlBind.SetAttribute(mContainer, key, "", text, kind);
 		case .Entries:
 			let element = Get(key, mEntry, mNamespace);
 			if (mValue.IsEmpty)
-				XmlBind.ReplaceText(element, text);
+				XmlBind.ReplaceText(element, text, kind);
 			else
-				XmlBind.SetAttribute(element, mValue, "", text);
+				XmlBind.SetAttribute(element, mValue, "", text, kind);
 		case .KeyValueElements:
-			XmlBind.ReplaceText(XmlBind.ChildElement(Get(key, mEntry, mNamespace), mValue, mNamespace), text);
+			XmlBind.ReplaceText(XmlBind.ChildElement(Get(key, mEntry, mNamespace), mValue, mNamespace), text, kind);
 		case .KeysAsNames:
 			Try!(CheckName(key));
-			XmlBind.ReplaceText(Get(key, key, mNamespace), text);
+			XmlBind.ReplaceText(Get(key, key, mNamespace), text, kind);
 		case .TypedEntries:
-			XmlBind.ReplaceText(Get(key, typeName, mNamespace), text);
+			XmlBind.ReplaceText(Get(key, typeName, mNamespace), text, kind);
 		}
 		return .Ok;
 	}

@@ -473,7 +473,7 @@ static class XmlObjectTests
 	[Test]
 	public static void Write_SameValuesKeepTheirText()
 	{
-		const String input = "<measures ratio='0.1' wide='10.0' count=' +5 ' big='007' on='1' level=' info ' list='1.50  2'><length>\n 2.50e1 </length><text> 1 </text></measures>";
+		const String input = "<measures ratio='0.1' wide='10.0' count=' +5 ' big='007' on='1' level=' info ' list='1.50  2'><length>\n 2.50e1 </length><text> 1 </text><map><entry key='a'> 0.10 </entry><entry key='b'>1e1</entry></map></measures>";
 		var config = XmlReadConfig();
 		config.MetadataMode = .PreserveStyle;
 		let doc = scope XmlDocument();
@@ -482,7 +482,13 @@ static class XmlObjectTests
 		Test.Assert(measures.XmlRead(doc.Root) case .Ok);
 		Test.Assert(measures.XmlWrite(doc.Root) case .Ok);
 		let same = doc.Write(.. scope String());
-		Test.Assert(same.StartsWith("<measures ratio='0.1' wide='10.0' count=' +5 ' big='007' on='1' level=' info ' ") && same.EndsWith("<length>\n 2.50e1 </length><text> 1 </text></measures>"), same);
+		Test.Assert(same == input, same);
+		// One item changed: the list is written again, in a dictionary only that value
+		measures.List[1] = 3;
+		measures.Map["b"] = 11;
+		Test.Assert(measures.XmlWrite(doc.Root) case .Ok);
+		let items = doc.Write(.. scope String());
+		Test.Assert(items.Contains("list='1.5 3'") && items.Contains("<entry key='a'> 0.10 </entry><entry key='b'>11</entry>"), items);
 		// What changed is written, a float in its own shortest digits
 		measures.Ratio = 0.3f;
 		measures.Wide = 11;
@@ -531,6 +537,47 @@ static class XmlObjectTests
 		Test.Assert(people.List.Count == 2 && people.List[0].age == 1 && people.List[1].name.StartsWith("another"));
 	}
 
+	/// Reading again replaces what structs hold too: nothing of the first read is left behind (test-leaks.sh
+	/// finds it otherwise), nor deleted twice.
+	[Test]
+	public static void Structs_ReadAgain()
+	{
+		static TestPerson Person(StringView name)
+		{
+			TestPerson person = .();
+			person.name = new $"{name}, a name long enough for the heap";
+			person.age = 3;
+			return person;
+		}
+		static TestTeam Team(StringView name, int depth)
+		{
+			TestTeam team = .();
+			team.title = new $"the title of {name}, long enough for the heap";
+			team.lead = Person("the lead");
+			team.note = new .()..Add(new $"a note of {name}, long enough for the heap");
+			team.members = new .()..Add(Person("one"))..Add(Person("two"));
+			team.byRole = new .()..Add(new .("first"), Person("a role"))..Add(new .("second"), Person("another"));
+			team.sub = new .();
+			if (depth > 0)
+				team.sub.Add(Team("a sub", depth - 1));
+			return team;
+		}
+		let teams = scope TestTeams();
+		teams.main = Team("main", 2);
+		teams.team = new .()..Add(Team("a", 1))..Add(Team("b", 0));
+		let text = scope String();
+		Test.Assert(XmlSerializer.Write(teams, text) case .Ok);
+		// (A repeated key: the last one wins)
+		text.Replace("second", "first");
+		for (int i < 3)
+		{
+			if (XmlSerializer.Read(text, teams) case .Err(let error))
+				Test.FatalError(scope $"{error}\n{text}");
+			Test.Assert(teams.team.Count == 2 && teams.main.sub[0].sub[0].members[1].name.StartsWith("two"));
+			Test.Assert(teams.main.byRole.Count == 1 && teams.main.byRole["first"].name.StartsWith("another"), text);
+		}
+	}
+
 	[Test]
 	public static void Object_ShowGenerated()
 	{
@@ -554,6 +601,7 @@ class TestMeasures
 	[XmlAttribute] public List<float> List ~ delete _;
 	[XmlElement] public float Length;
 	[XmlElement] public int32 Text;
+	[XmlMap(Style = .Entries, Key = "key")] public Dictionary<String, float> Map ~ { if (_ != null) { for (let entry in _) delete entry.key; delete _; } };
 }
 
 /// A struct that holds a String, freed by the object that has the list
@@ -567,7 +615,26 @@ struct TestPerson
 [XmlObject(Name = "people")]
 class TestPeople
 {
-	public List<TestPerson> List ~ { if (_ != null) { for (let person in _) delete person.name; delete _; } };
+	public List<TestPerson> List ~ { if (_ != null) { for (let person in _) person.XmlRelease(); delete _; } };
+}
+
+/// Structs in every kind of container, and in a struct (one that holds a List of itself)
+[XmlObject(Name = "team")]
+struct TestTeam
+{
+	public String title;
+	public TestPerson lead;
+	public List<String> note;
+	[XmlArray] public List<TestPerson> members;
+	[XmlMap(Key = "role")] public Dictionary<String, TestPerson> byRole;
+	[XmlArray] public List<TestTeam> sub;
+}
+
+[XmlObject(Name = "teams")]
+class TestTeams
+{
+	public TestTeam main ~ _.XmlRelease();
+	public List<TestTeam> team ~ { if (_ != null) { for (let item in _) item.XmlRelease(); delete _; } };
 }
 
 [XmlObject(Name = "shown", ShowGenerated = true)]

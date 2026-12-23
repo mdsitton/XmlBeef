@@ -109,6 +109,24 @@ extension XmlSerializerCodeGen
 			ns.Append(typeNamespace);
 	}
 
+	/// Stops the build when two cases of an enum in the field's type (its own, or a List's items', or a
+	/// Dictionary's keys' or values') have one name under the naming: it would read back as the first.
+	[Comptime]
+	static void CheckEnumNames(Type type, Type useConverter, StringView ownerName, StringView fieldName, XmlNaming naming)
+	{
+		if (let element = ListElement(type))
+			CheckEnumNames(element, useConverter, ownerName, fieldName, naming);
+		else if (let value = DictionaryValue(type))
+		{
+			let key = DictionaryKey(type);
+			if (KeyKind(key) == .Enum)
+				EnumEmit.CheckNames("[XmlObject]", ownerName, fieldName, key, naming);
+			CheckEnumNames(value, useConverter, ownerName, fieldName, naming);
+		}
+		else if (LeafKind(type, useConverter, ?) == .Enum)
+			EnumEmit.CheckNames("[XmlObject]", ownerName, fieldName, type, naming);
+	}
+
 	/// Classifies a field of the type being generated and picks its role, stopping the build (naming the
 	/// field) for a type or role attribute that cannot work.
 	[Comptime]
@@ -130,6 +148,7 @@ extension XmlSerializerCodeGen
 		Type useConverter = null;
 		if (field.GetCustomAttribute<XmlUseConverterAttribute>() case .Ok(let use))
 			useConverter = use.mConverter;
+		CheckEnumNames(fieldType, useConverter, ownerName, field.Name, naming);
 		let kind = LeafKind(fieldType, useConverter, let converter);
 		plan.mKind = kind;
 		plan.mConverter = converter;

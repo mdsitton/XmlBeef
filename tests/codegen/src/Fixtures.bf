@@ -257,6 +257,39 @@ class Bad
 }
 #endif
 
+// FIXTURE EnumCaseCollision: [XmlObject] Fixtures.Bad.ports: the cases HttpPort and HTTPPort of Fixtures.Port are both named "http-port"
+#if FIXTURE_EnumCaseCollision
+enum Port { HttpPort, HTTPPort }
+
+[XmlObject(Naming = .KebabCase)]
+class Bad
+{
+	public List<Port> ports;
+}
+#endif
+
+// FIXTURE EnumKeyCollision: [XmlObject] Fixtures.Bad.names: the cases HttpPort and HTTPPort of Fixtures.Port are both named "http-port"
+#if FIXTURE_EnumKeyCollision
+enum Port { HttpPort, HTTPPort }
+
+[XmlObject(Naming = .KebabCase)]
+class Bad
+{
+	public Dictionary<Port, String> names;
+}
+#endif
+
+// FIXTURE OkEnumCasesAsDeclared: OK
+#if FIXTURE_OkEnumCasesAsDeclared
+enum Port { HttpPort, HTTPPort }
+
+[XmlObject]
+class Good
+{
+	public Port port;
+}
+#endif
+
 // FIXTURE TwoConverters: [XmlConverter] Both
 #if FIXTURE_TwoConverters
 struct Length

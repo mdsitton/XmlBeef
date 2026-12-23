@@ -6,6 +6,21 @@ using internal XmlBeef;
 
 namespace XmlBeef;
 
+/// @brief What a value written as text is, to tell whether the text there says the same already. Used by
+/// generated code.
+public enum XmlScalarKind : uint8
+{
+	/// @brief A String or a converter's text: the same only when equal.
+	Text,
+	/// @brief An enum name, with whitespace around it or not.
+	Name,
+	Integer,
+	Unsigned,
+	Double,
+	Float,
+	Bool
+}
+
 /// @brief A value read for an [XmlObject] field or converter: its text, and where it is, for located
 /// errors.
 public struct XmlValueRef
@@ -151,9 +166,7 @@ public struct XmlValueWriter
 	{
 		if (!TryGet(let value))
 			return false;
-		if (XmlBind.ToDouble(value) case .Ok(let held))
-			return held.IsNaN ? v.IsNaN : (held == v && FloatBits.IsNegative(held) == FloatBits.IsNegative(v));
-		return false;
+		return XmlBind.ToDouble(value) case .Ok(let held) && XmlBind.SameNumber(held, v);
 	}
 
 	/// @brief The same for a float.
@@ -163,9 +176,7 @@ public struct XmlValueWriter
 	{
 		if (!TryGet(let value))
 			return false;
-		if (XmlBind.ToFloat(value) case .Ok(let held))
-			return held.IsNaN ? v.IsNaN : (held == v && FloatBits.IsNegative(held) == FloatBits.IsNegative(v));
-		return false;
+		return XmlBind.ToFloat(value) case .Ok(let held) && XmlBind.SameNumber(held, v);
 	}
 
 	/// @brief The same for a boolean (`1` is true).
@@ -182,6 +193,18 @@ public struct XmlValueWriter
 	public bool HoldsName(StringView name)
 	{
 		return TryGet(let value) && XmlBind.EnumText(value) == name;
+	}
+
+	/// @brief Write a List as one value, its items separated by spaces; nothing changes when the items
+	/// there are the same (`1.50  2` for 1.5 and 2).
+	/// @param text The items' texts.
+	/// @param kind What the items are.
+	/// @return .Ok, or an error for text XML cannot hold.
+	public Result<void, XmlParseError> SetList(StringView text, XmlScalarKind kind)
+	{
+		if (TryGet(let value) && XmlBind.SameItems(value.mText, text, kind))
+			return .Ok;
+		return Set(text);
 	}
 
 	/// @brief Remove the value (a null String, a converter that writes nothing): the attribute, the child
@@ -714,14 +737,85 @@ public static class XmlBind
 	/// @return The number, or the error.
 	public static Result<float, XmlParseError> ToFloat(XmlValueRef value)
 	{
-		if (!XmlValueParser.TryParseDouble(value.mText, let wide))
+		if (!TryFloat(value.mText, let number))
 			return .Err(value.MakeError(scope $"expected a number, found `{value.mText}`"));
-		float number = (float)wide;
-		if (wide.IsFinite && DecimalParse.ParseFloat32(Trim(value.mText), let single, false))
-			number = single;
 		if (number.IsInfinity && !IsInfinityText(value.mText))
 			return .Err(value.MakeError(scope $"{Trim(value.mText)} is outside the range of a float"));
 		return number;
+	}
+
+	static bool TryFloat(StringView text, out float number)
+	{
+		number = 0;
+		if (!XmlValueParser.TryParseDouble(text, let wide))
+			return false;
+		number = (float)wide;
+		if (wide.IsFinite && DecimalParse.ParseFloat32(Trim(text), let single, false))
+			number = single;
+		return true;
+	}
+
+	/// Whether the text there, `held`, says the same as `text`, a value of `kind` as the writer writes it
+	/// (`10.0` as `10`, `1` as `true`): it then stays as it is.
+	internal static bool SameValue(StringView held, StringView text, XmlScalarKind kind)
+	{
+		if (held == text)
+			return true;
+		switch (kind)
+		{
+		case .Text:
+			return false;
+		case .Name:
+			return Trim(held) == text;
+		case .Integer:
+			int64 heldInteger, integer;
+			return XmlValueParser.TryParseInt64(held, out heldInteger) & XmlValueParser.TryParseInt64(text, out integer) && heldInteger == integer;
+		case .Unsigned:
+			StringView digits = Trim(held);
+			if (digits.StartsWith('+'))
+				digits.RemoveFromStart(1);
+			uint64 heldUnsigned, unsigned;
+			return IsDecimalInteger(digits) & DecimalParse.TryParseUInt64(digits, out heldUnsigned) & DecimalParse.TryParseUInt64(text, out unsigned) && heldUnsigned == unsigned;
+		case .Double:
+			double heldDouble, number;
+			return XmlValueParser.TryParseDouble(held, out heldDouble) & XmlValueParser.TryParseDouble(text, out number) && SameNumber(heldDouble, number);
+		case .Float:
+			float heldFloat, single;
+			return TryFloat(held, out heldFloat) & TryFloat(text, out single) && SameNumber(heldFloat, single);
+		case .Bool:
+			bool heldBool, truth;
+			return XmlValueParser.TryParseBool(held, out heldBool) & XmlValueParser.TryParseBool(text, out truth) && heldBool == truth;
+		}
+	}
+
+	/// Equal, a zero with its sign and a NaN included.
+	internal static bool SameNumber(double a, double b)
+	{
+		if (a.IsNaN || b.IsNaN)
+			return a.IsNaN && b.IsNaN;
+		return a == b && FloatBits.IsNegative(a) == FloatBits.IsNegative(b);
+	}
+
+	/// SameValue for a List in one value: the same items, separated by spaces or line breaks.
+	internal static bool SameItems(StringView held, StringView text, XmlScalarKind kind)
+	{
+		XmlValueRef heldValue = default;
+		heldValue.mText = held;
+		XmlValueRef textValue = default;
+		textValue.mText = text;
+		var a = Tokens(heldValue).GetEnumerator();
+		var b = Tokens(textValue).GetEnumerator();
+		while (true)
+		{
+			let nextA = a.GetNext();
+			let nextB = b.GetNext();
+			if (nextA case .Err)
+				return nextB case .Err;
+			if (nextB case .Err)
+				return false;
+			if (!SameValue(nextA.Get().mText, nextB.Get().mText, kind))
+				return false;
+		}
 	}
 
 	/// Whether a number's text is one of the infinities, not a number too large.
@@ -828,13 +922,14 @@ public static class XmlBind
 	/// @param local The local name.
 	/// @param namespaceUri The namespace (empty: none).
 	/// @param text The value.
-	public static void SetAttribute(XmlNode element, StringView local, StringView namespaceUri, StringView text)
+	/// @param kind What it is: a value that says the same another way stays too.
+	public static void SetAttribute(XmlNode element, StringView local, StringView namespaceUri, StringView text, XmlScalarKind kind = .Text)
 	{
 		int position = AttributePosition(element, local, namespaceUri);
 		if (position >= 0)
 		{
 			let attribute = element.Attributes[position];
-			if (attribute.Value != text || !attribute.IsSpecified)
+			if (!attribute.IsSpecified || !SameValue(attribute.Value, text, kind))
 				element.SetAttribute(scope String(attribute.Name), text);
 			return;
 		}
@@ -1020,9 +1115,10 @@ public static class XmlBind
 	/// other children stay. Nothing changes when the text is the same.
 	/// @param element The element.
 	/// @param text The text.
-	public static void ReplaceText(XmlNode element, StringView text)
+	/// @param kind What it is: a text that says the same another way stays too.
+	public static void ReplaceText(XmlNode element, StringView text, XmlScalarKind kind = .Text)
 	{
-		if (element.Text == text)
+		if (SameValue(element.Text, text, kind))
 			return;
 		XmlNode firstText = default;
 		int pieces = 0;

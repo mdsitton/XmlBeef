@@ -31,6 +31,7 @@ public static class XmlSerializerCodeGen
 	const int cTakesAllAttributes = 5;
 	const int cMapsText = 6;
 	const int cShownSource = 7;
+	const int cRelease = 8;
 
 	/// @brief Emit IXmlSerializable's signatures into `type` (ApplyToType). Every body is planned and
 	/// written later, when the member is compiled, through the [Comptime] entry emitted into the type
@@ -85,6 +86,14 @@ public static class XmlSerializerCodeGen
 		code.AppendF("}}\npublic {}Result<void, XmlBeef.XmlParseError> XmlWrite(XmlBeef.XmlNode _node)\n{{\n", hide);
 		AppendPart(code, open, cWrite, "return .Ok;\n");
 		code.Append("}\n");
+		if (type.IsValueType)
+		{
+			// A struct has no destructor: what a read made in it is deleted by this, which reads call for
+			// the items and values they replace, and the owner of a struct (or of a List of them) calls
+			code.Append("public void XmlRelease()\n{\n");
+			AppendPart(code, open, cRelease, "\n");
+			code.Append("}\n");
+		}
 		if (showGenerated)
 		{
 			bool hides = false;
@@ -130,7 +139,8 @@ public static class XmlSerializerCodeGen
 	/// the [Comptime] entry Emit put into the type, so lookups see the user's project).
 	/// @param type The [XmlObject] type.
 	/// @param part 0: XmlRead, 1: XmlWrite, 2 and 3: the claimed element and attribute names, 4-6:
-	/// XmlTakesAllElements, XmlTakesAllAttributes, XmlMapsText, 7: XmlGeneratedSource.
+	/// XmlTakesAllElements, XmlTakesAllAttributes, XmlMapsText, 7: XmlGeneratedSource, 8: XmlRelease
+	/// (structs).
 	/// @param args Unused.
 	/// @return The code.
 	[Comptime]
@@ -145,6 +155,16 @@ public static class XmlSerializerCodeGen
 			if (attribute.Namespace != null)
 				namespaceUri.Append(attribute.Namespace);
 			strict = attribute.Strict;
+		}
+		if (part == cRelease)
+		{
+			let release = new String();
+			for (let field in type.GetFields())
+			{
+				if (IsSerialized(type, field))
+					EmitDeleteOwned(release, "\t", scope $"this.{field.Name}", field.FieldType, field.HasCustomAttribute<XmlUseConverterAttribute>(), 0);
+			}
+			return release;
 		}
 		let read = new String();
 		let write = scope String();
@@ -497,15 +517,67 @@ public static class XmlSerializerCodeGen
 		code.Append("\t}\n");
 	}
 
-	/// Clears a List field whose items are about to be replaced, deleting owned items.
+	/// Clears a List field whose items are about to be replaced, deleting owned items (`converted`: a
+	/// converter reads them, so a struct's content is its business).
 	[Comptime]
-	static void EmitReplaceList(String code, StringView indent, StringView name, Type listType, Type element)
+	static void EmitReplaceList(String code, StringView indent, StringView name, Type listType, Type element, bool converted)
 	{
 		code.AppendF("{0}if (this.{1} == null)\n{0}\tthis.{1} = {2};\n", indent, name, NewExpr(listType.GetFullName(.. scope .()), "", .. scope .()));
 		// Without an allocator the list owns its object items (Strings too): delete them before replacing
-		if (!element.IsValueType)
-			code.AppendF("{0}if (_alloc == null)\n{0}{{\n{0}\tfor (let _old in this.{1})\n{0}\t\tdelete _old;\n{0}}}\n", indent, name);
+		if (Owns(element, converted))
+		{
+			code.AppendF("{0}if (_alloc == null)\n{0}{{\n{0}\tfor (let _old in this.{1})\n{0}\t{{\n", indent, name);
+			EmitDeleteOwned(code, scope $"{indent}\t\t", "_old", element, converted, 0);
+			code.AppendF("{0}\t}}\n{0}}}\n", indent);
+		}
 		code.AppendF("{}this.{}.Clear();\n", indent, name);
+	}
+
+	/// Whether a value of `type` holds what a read creates, to delete when it is replaced: a class, a String
+	/// or a container, or an [XmlObject] struct with a field that does (not one a converter reads).
+	[Comptime]
+	static bool Owns(Type type, bool converted)
+	{
+		if (!type.IsValueType)
+			return true;
+		if (converted || !type.HasCustomAttribute<XmlObjectAttribute>() || FindRegisteredConverter(type) != null)
+			return false;
+		for (let field in type.GetFields())
+		{
+			if (IsSerialized(type, field) && Owns(field.FieldType, field.HasCustomAttribute<XmlUseConverterAttribute>()))
+				return true;
+		}
+		return false;
+	}
+
+	/// Appends the deletion of a value `expr` of `type` a read made, and of what it holds: a List's items, a
+	/// Dictionary's String keys and values, what a struct releases (Owns). `converted`: the scalars at the
+	/// leaves are a converter's. `depth` keeps nested loops' variables apart.
+	[Comptime]
+	static void EmitDeleteOwned(String code, StringView indent, StringView expr, Type type, bool converted, int depth)
+	{
+		if (type.IsValueType)
+		{
+			if (Owns(type, converted))
+				code.AppendF("{}({}).XmlRelease();\n", indent, expr);
+			return;
+		}
+		let element = ListElement(type);
+		let value = DictionaryValue(type);
+		bool ownsKeys = value != null && DictionaryKey(type) == typeof(String);
+		bool ownsItems = (element != null && Owns(element, converted)) || (value != null && Owns(value, converted));
+		if (ownsKeys || ownsItems)
+		{
+			code.AppendF("{0}if (({2}) != null)\n{0}{{\n{0}\tfor (let _x{1} in ({2}))\n{0}\t{{\n", indent, depth, expr);
+			if (ownsKeys)
+				code.AppendF("{}\t\tdelete _x{}.key;\n", indent, depth);
+			if (value != null)
+				EmitDeleteOwned(code, scope $"{indent}\t\t", scope $"_x{depth}.value", value, converted, depth + 1);
+			else
+				EmitDeleteOwned(code, scope $"{indent}\t\t", scope $"_x{depth}", element, converted, depth + 1);
+			code.AppendF("{0}\t}}\n{0}}}\n", indent);
+		}
+		code.AppendF("{}delete ({});\n", indent, expr);
 	}
 
 	[Comptime]
@@ -516,7 +588,7 @@ public static class XmlSerializerCodeGen
 		for (int a < plan.mAliases.Count)
 			code.AppendF("\t\tif (!_found)\n\t\t\t_found = Try!(XmlBeef.XmlBind.FindAttribute(_node, {}, {}, {}, out _value));\n", plan.mAliases[a], plan.mNamespace, (a == plan.mAliases.Count - 1) ? req : "false");
 		code.Append("\t\tif (_found)\n\t\t{\n");
-		EmitReplaceList(code, "\t\t\t", name, plan.mType, plan.mElement);
+		EmitReplaceList(code, "\t\t\t", name, plan.mType, plan.mElement, plan.mElementKind == .Converter);
 		code.Append("\t\t\tfor (let _r in XmlBeef.XmlBind.Tokens(_value))\n\t\t\t{\n");
 		EmitConvert(code, "\t\t\t\t", scope $"this.{name}", true, plan.mElement, plan.mElementKind, plan.mElementConverter, CaseNaming(plan));
 		code.Append("\t\t\t}\n\t\t}\n\t}\n");
@@ -532,7 +604,22 @@ public static class XmlSerializerCodeGen
 		code.AppendF("\t\tif (this.{} == null)\n\t\t\t_w.Remove();\n\t\telse\n\t\t{{\n\t\t\tlet _all = scope String();\n\t\t\tfor (let _e in this.{})\n\t\t\t{{\n", name, name);
 		code.Append("\t\t\t\tlet _t = scope String();\n\t\t\t\tbool _has = true;\n");
 		EmitFormat(code, "\t\t\t\t", "_e", plan.mElement, plan.mElementKind, plan.mElementConverter, CaseNaming(plan));
-		code.Append("\t\t\t\tif (!_has)\n\t\t\t\t\tcontinue;\n\t\t\t\tif (_all.Length > 0)\n\t\t\t\t\t_all.Append(' ');\n\t\t\t\t_all.Append(_t);\n\t\t\t}\n\t\t\tTry!(_w.Set(_all));\n\t\t}\n\t}\n");
+		code.Append("\t\t\t\tif (!_has)\n\t\t\t\t\tcontinue;\n\t\t\t\tif (_all.Length > 0)\n\t\t\t\t\t_all.Append(' ');\n\t\t\t\t_all.Append(_t);\n\t\t\t}\n");
+		code.AppendF("\t\t\tTry!(_w.SetList(_all, {}));\n\t\t}}\n\t}}\n", ScalarKindExpr(plan.mElement, plan.mElementKind));
+	}
+
+	/// The XmlBeef.XmlScalarKind of a scalar's text, for telling whether the text there says the same.
+	[Comptime]
+	static StringView ScalarKindExpr(Type type, Kind kind)
+	{
+		switch (kind)
+		{
+		case .Integer: return IsUInt64(type) ? ".Unsigned" : ".Integer";
+		case .Float: return type == typeof(float) ? ".Float" : ".Double";
+		case .Bool: return ".Bool";
+		case .Enum: return ".Name";
+		default: return ".Text";
+		}
 	}
 
 	/// A List as repeated child elements (scalars as their text, objects as themselves), inside a
@@ -556,7 +643,7 @@ public static class XmlSerializerCodeGen
 			}
 		}
 		code.Append("\t\tif (_found)\n\t\t{\n");
-		EmitReplaceList(code, "\t\t\t", name, plan.mType, plan.mElement);
+		EmitReplaceList(code, "\t\t\t", name, plan.mType, plan.mElement, plan.mElementKind == .Converter);
 		code.AppendF("\t\t\tfor (let _c in XmlBeef.XmlBind.Elements(_p, {}, {}))\n\t\t\t{{\n", plan.mName, plan.mNamespace);
 		if (plan.mRole == .ChildObjects)
 		{
@@ -628,7 +715,7 @@ public static class XmlSerializerCodeGen
 	static void EmitReadChildren(String code, StringView ownerName, StringView name, Type listType, Type element, StringView claimedExpr)
 	{
 		code.Append("\t{\n");
-		EmitReplaceList(code, "\t\t", name, listType, element);
+		EmitReplaceList(code, "\t\t", name, listType, element, false);
 		code.AppendF("\t\tfor (let _c in _node.Children)\n\t\t{{\n\t\t\tif (_c.Kind != .Element || XmlBeef.XmlBind.IsClaimedElement(_c, {}))\n\t\t\t\tcontinue;\n", claimedExpr);
 		// The item types are found now, in the body stage, when every type is complete (a Group holding
 		// Rects and Groups) and the lookup sees the user's project; written inline (a nested mixin of a
@@ -724,7 +811,8 @@ public static class XmlSerializerCodeGen
 		let valueType = plan.mElement;
 		bool objectValue = plan.mElementKind == .Object;
 		bool ownsKeys = keyType == typeof(String);
-		bool ownsValues = !valueType.IsValueType;
+		bool converted = plan.mElementKind == .Converter;
+		bool ownsValues = Owns(valueType, converted);
 		code.Append("\t{\n\t\tXmlBeef.XmlNode _dn = _node;\n\t\tbool _found = true;\n");
 		if (plan.mWrapped)
 		{
@@ -740,7 +828,7 @@ public static class XmlSerializerCodeGen
 			if (ownsKeys)
 				code.Append("\t\t\t\t\t\tdelete _old.key;\n");
 			if (ownsValues)
-				code.Append("\t\t\t\t\t\tdelete _old.value;\n");
+				EmitDeleteOwned(code, "\t\t\t\t\t\t", "_old.value", valueType, converted, 0);
 			code.Append("\t\t\t\t\t}\n\t\t\t\t}\n");
 		}
 		code.AppendF("\t\t\t\tthis.{}.Clear();\n\t\t\t}}\n\t\t\tlet _m = this.{};\n", name, name);
@@ -763,7 +851,11 @@ public static class XmlSerializerCodeGen
 		}
 		// A repeated key: the earlier value goes
 		if (ownsValues)
-			code.Append("\t\t\t\telse if (_alloc == null)\n\t\t\t\t\tdelete *_vp;\n");
+		{
+			code.Append("\t\t\t\telse if (_alloc == null)\n\t\t\t\t{\n");
+			EmitDeleteOwned(code, "\t\t\t\t\t", "*_vp", valueType, converted, 0);
+			code.Append("\t\t\t\t}\n");
+		}
 		code.Append("\t\t\t\t*_vp = default;\n");
 		if (!objectValue)
 		{
@@ -856,7 +948,7 @@ public static class XmlSerializerCodeGen
 		{
 			code.Append("\t\t\t\t\t{\n\t\t\t\t\t\tlet _t = scope String();\n\t\t\t\t\t\tbool _has = true;\n");
 			EmitFormat(code, "\t\t\t\t\t\t", "_kv.value", valueType, plan.mElementKind, plan.mElementConverter, naming);
-			code.AppendF("\t\t\t\t\t\tif (_has)\n\t\t\t\t\t\t\tTry!(_mw.SetScalar(_k, {}, _t));\n\t\t\t\t\t}}\n", entryType);
+			code.AppendF("\t\t\t\t\t\tif (_has)\n\t\t\t\t\t\t\tTry!(_mw.SetScalar(_k, {}, _t, {}));\n\t\t\t\t\t}}\n", entryType, ScalarKindExpr(valueType, plan.mElementKind));
 		}
 		else if (valueType.IsValueType)
 			code.AppendF("\t\t\t\t\tTry!(_kv.value.XmlWrite(Try!(_mw.ObjectElement(_k, {}, {}))));\n", entryType, AppendLiteral(.. scope .(), TypeNamespace(valueType, .. scope .())));
