@@ -346,6 +346,10 @@ public class XmlDocument
 		mTailStart = 0;
 		mNodeStyles.Clear();
 		mAttributeStyles.Clear();
+		// A read's scratch: a failed one leaves its open elements' levels, a DOCTYPE its processing
+		// instructions (Clear(true) sets the capacities to 0, which needs them empty)
+		mStyleEnds.Clear();
+		mPendingDocTypeNodes.Clear();
 		XmlNodeRecord document = default;
 		document.mKind = .Document;
 		mNodes.Add(document);

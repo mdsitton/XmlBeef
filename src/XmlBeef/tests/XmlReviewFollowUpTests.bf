@@ -98,6 +98,45 @@ static class XmlReviewFollowUpTests
 		Test.Assert(doc.MemoryUsage.mTotalReserved < 8 * 1024);
 	}
 
+	/// Clear(true) after a read that failed with elements open: the style capture's levels are released
+	/// too (corlib stops the program when a List's capacity is set below its count), and the document
+	/// reads again.
+	[Test]
+	public static void Clear_ReleasesAfterAFailedRead()
+	{
+		for (let mode in XmlMetadataMode[](.None, .Positions, .PreserveStyle))
+		{
+			var config = XmlReadConfig();
+			config.MetadataMode = mode;
+			let doc = scope XmlDocument();
+			for (let input in StringView[]("<a><b>", "<!DOCTYPE a [<?p q?>]><a><b>", "<!DOCTYPE a [<?p q?>"))
+			{
+				Test.Assert(doc.Read(input, config) case .Err);
+				doc.Clear(true);
+				Test.Assert(doc.Read("<a><b/></a>", config) case .Ok);
+				Test.Assert(doc.Root.FirstChild.Name == "b");
+				doc.Clear(true);
+			}
+		}
+	}
+
+	/// A number is converted off the stack however long its text is (FormatCore 0.1.5): 1 MB on a 256 KB
+	/// stack.
+	[Test]
+	public static void Numbers_LongTextStaysOffTheStack()
+	{
+		let input = scope String()..Append("<r a='1.");
+		input.Append('5', 1 << 20);
+		input.Append("'/>");
+		XmlDocument doc = scope .();
+		Test.Assert(doc.Read(input) case .Ok);
+		double value = 0;
+		let thread = scope System.Threading.Thread(new [&]() => { doc.Root.TryGetDouble("a", out value); }, 256 * 1024);
+		thread.Start(false);
+		thread.Join();
+		Test.Assert(value == 1.5555555555555556);
+	}
+
 	/// 6. An error located on the LF of a CRLF is placed the same way whatever follows it, from a stream
 	/// and from memory.
 	[Test]
