@@ -233,7 +233,9 @@ construct by an amount that depends on a stream's buffer, so it is not used):
 
 An error at the same offset as the last one moves on a byte, so recovery always progresses. Encoding,
 I/O and resource-limit errors, an error before the input was set up, and `MaxErrors` (100) still stop
-the read. Text in the same run before an error in it is lost with it. `XmlDocument` keeps what it read,
+the read. With PreserveStyle the elements then open end where the read did and what was not read is the
+document's tail (`CaptureStop`), so an unedited document still writes its source back.
+Text in the same run before an error in it is lost with it. `XmlDocument` keeps what it read,
 copies each error's message into its store (`Errors`) and returns the first. The suite runs in two
 more modes with it (`collect`, `stream-collect`: the first error must be the golden one), and
 `test-collect.sh` reads random mutations of every suite input and corpus SVG from memory and through a
@@ -615,8 +617,10 @@ KdlBeef's `[KdlObject]` design (`plan.md` §4.12) with XML's roles.
   XML Schema's lexical forms (`XmlValueParser`: whitespace around numbers allowed, `INF`, `NaN`,
   `true`/`1`), range-checked; errors are `element: name: message`, located at the attribute or
   element (`XmlSerializer` raises the metadata mode to Positions). Writing goes through
-  `XmlValueWriter` and changes nothing when the value is the same, so a PreserveStyle document stays
-  byte-identical where the object did not change. A value with a character XML does not allow is an
+  `XmlValueWriter` and changes nothing when the value is the same (`Holds`: a number, boolean or enum
+  name counts by what it reads as, so `10.0`, `007` and `1` for true stay), so a PreserveStyle document
+  stays byte-identical where the object did not change; only a List in one attribute is written anew
+  when its text differs. A `float` reads its text directly and writes its own shortest digits. A value with a character XML does not allow is an
   `InvalidValue` error there (`CheckWritable`): it is data, where `XmlNode`'s setters treat it as a
   programming error. Lists write in one pass (`XmlChildCursor`,
   `XmlFreeChildCursor`: existing elements reused by position, new ones inserted after the last with
