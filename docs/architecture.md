@@ -183,7 +183,10 @@ are one `InputWindow` to a frame: `SaveWindow` and `RestoreWindow` are the one p
 used by `PushFrame`, `PopFrame` and collect-errors' unwinding (review A01; R05 was a frame that did
 not restore `mRetain`). Offsets in a window are into its own text, so the retention offset is saved
 and restored with the rest and an entity's window starts with none. ATTLIST defaults built from
-entity references count again each time they are applied. Errors inside an entity are located at
+entity references count again each time they are applied, and every applied default counts against the
+ratio as ` name="value"` (`CountDefault`): thousands of defaults on a 4-byte tag amplify the input
+without a reference. They do not count against `MaxEntityExpansionBytes`, which would refuse large
+ordinary documents whose DTD declares defaults. Errors inside an entity are located at
 the outermost reference and name the entity.
 
 ### The state machine
@@ -417,7 +420,7 @@ more than they strictly must) rather than a dependency graph.
 | The whole internal subset (defaults, types, entities) | Removing the DOCTYPE | `DocTypeRemoved`: every element's defaults become specified; with PreserveStyle, text and elements an entity produced, attribute values whose source differs from their value, and references to empty entities (no node: only source between nodes) are regenerated or dropped |
 | Namespace declarations in scope | Moving a node, setting or removing an `xmlns` attribute, renaming | `ResolveNamespaces` under the changed element; `mNamespacesChanged`, checked by `CheckNamespaces` before `WriteBytes`/`WriteFile` |
 | Source shared with siblings (an entity reference) | Changing, removing, moving or inserting next to one of them | `GroupDirty`: the group is regenerated, expanding the reference |
-| The enclosing text (CDATA's `]]>`, text's `]]`) | Adjacent nodes | Decided while writing: escaping looks at the output written before (R03), CDATA is split (R10) |
+| The enclosing text (CDATA's `]]>`, text's `]]`) | Adjacent nodes | Decided while writing: escaping looks at the output written before (R03), and kept source text that would complete a `]]>` with it is regenerated (`CompletesCDataEnd`); a CR line end before text that starts with an LF is written as an LF (`KeepLineEndsApart`: two line ends must not become a CRLF); CDATA is split (R10) |
 
 Limits kept (status.md RV-L): removing a specified attribute that has a DTD default lets the default
 come back on reading (XML has no way to say "absent" while the declaration stands); references to
@@ -613,7 +616,9 @@ KdlBeef's `[KdlObject]` design (`plan.md` §4.12) with XML's roles.
   `true`/`1`), range-checked; errors are `element: name: message`, located at the attribute or
   element (`XmlSerializer` raises the metadata mode to Positions). Writing goes through
   `XmlValueWriter` and changes nothing when the value is the same, so a PreserveStyle document stays
-  byte-identical where the object did not change. Lists write in one pass (`XmlChildCursor`,
+  byte-identical where the object did not change. A value with a character XML does not allow is an
+  `InvalidValue` error there (`CheckWritable`): it is data, where `XmlNode`'s setters treat it as a
+  programming error. Lists write in one pass (`XmlChildCursor`,
   `XmlFreeChildCursor`: existing elements reused by position, new ones inserted after the last with
   a copy of its indentation, leftovers removed with theirs).
 - **Strict types** (`Strict = true`) reject, located, an attribute, child element or non-whitespace

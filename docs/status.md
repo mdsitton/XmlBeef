@@ -1,13 +1,14 @@
 # XmlBeef status
 
-Last reviewed: 2026-10-03 (after the migration onto FormatCore).
+Last reviewed: 2026-12-23 (an audit of the five format repositories: what it found and is not fixed yet
+is under Open items, AU2-AU6).
 
 ## Verification baseline
 
 | Check | Expected result |
 |-------|-----------------|
-| `beefbuild -test` (Debug checks) | 257/257 pass |
-| `beefbuild -test -config=TestRelease` (Release settings) | 257/257 pass |
+| `beefbuild -test` (Debug checks) | 263/263 pass |
+| `beefbuild -test -config=TestRelease` (Release settings) | 263/263 pass |
 | `./test-xml-conformance.sh` (Debug `XmlTester`; run `beefbuild` first) | In each of the document, events, rewrite, stream, stream-events, collect and stream-collect modes (the stream modes through a 16-byte buffer; the collect modes with CollectErrors): 957/957 valid and invalid cases accepted, 950/951 not-wf cases rejected, each with its golden message (`tests/errors/<ID>.err`) (the one is `hst-lhs-007`, listed in `tests/xmlconf/expected-failures.txt`: `plan.md` §9 item 6), 262/262 canonical outputs byte for byte; in rewrite mode every accepted case's suite form also survives the canonical writer. 59 of the 66 not-wf cases with unread external entities accepted (tolerated); 27 error cases logged; 274 XML 1.1 and 310 other-edition cases skipped; the 9 NAMESPACE="no" cases run with `-no-ns` |
 | `BIN=./build/Release_Linux64/XmlTester/XmlTester ./test-xml-conformance.sh` (run `beefbuild -config=Release` first) | Same as Debug |
 | `./test-svg-corpus.sh` (and with the Release `BIN`) | 2390/2390 SVGs (W3C SVG 1.1 suite and resvg): read as a document, same suite form from events and from a stream with a 16-byte buffer, kept by the canonical writer, which is a fixed point |
@@ -15,7 +16,7 @@ Last reviewed: 2026-10-03 (after the migration onto FormatCore).
 | `./test-collect.sh` (and with the Release `BIN`) | Every suite case of the selection and every corpus SVG, mutated 10 times per seed for 2 seeds (8782 runs), read with CollectErrors from memory and through a 16-byte stream: no crash, no hang, the same errors and document both ways. Run with `SEEDS=5 ROUNDS=20` (21955 runs) at the end of the collect-errors work |
 | `./test-leaks.sh` | No leaks (LeakSanitizer over the TestRelease `[Test]`s) |
 | `./test-codegen.sh` | 21/21 `[XmlObject]` fixtures (`tests/codegen/src/Fixtures.bf`), each built alone: 17 mappings the generator must reject stop the build with their message (roles, collisions by name, alias, inheritance and overlapping namespaces, invalid names, catch-alls, dictionaries, converters), 4 positive controls build, among them `OkRegisteredConverter` (a converter in the fixture project while a second project, `Other`, also depends on XmlBeef: the bug-1 regression) and `OkSelfReference` |
-| `bash ./win-test.sh` (Test and TestRelease, Windows BeefBuild under Proton) | 257/257 pass in both |
+| `bash ./win-test.sh` (Test and TestRelease, Windows BeefBuild under Proton) | 263/263 pass in both |
 | FormatCore's `bash tools/sync.sh <XmlBeef> --check` (run in a FormatCore checkout) | PASS: the vendored scripts, bench-kit and the AGENTS.md region match FormatCore's |
 | `tests/fetch-suites.sh` | W3C XML Conformance Test Suite 20130923 (2,585 cases), W3C SVG 1.1 Second Edition suite (606 SVGs), resvg test SVGs (1,784), each verified by SHA-256 or commit |
 | `bench/compare/run.sh` (XmlBeef's columns: `beefbuild -config=Release` first) | The existing implementations and `XmlBeef` / `XmlBeef reader`, whose check lines match libxml2's on all eight inputs; results in `bench/compare/results.md` (2026-10-02, load 7–12; each cell rerun in fresh processes until 3 agree within 5%, `bench/compare/measure.sh`; 3 of 304 cells did not, marked `~`; since 2026-10-03 measure.sh is FormatCore's bench-kit, ±10%) and `docs/benchmark.svg`: the document 1.65–2.7× roxmltree, the reader 1.4–2.7× quick-xml and the fastest reader on every input; the targets (`plan.md` §2.2) are met |
@@ -116,6 +117,11 @@ remains of them is below (RV-); the follow-up SP1 (no per-start-tag position wor
 
 | ID | Item | Size |
 |----|------|------|
+| AU2 | *AU2-AU6: audit of 2026-12-23, reproduced.* Moves that return true and write an unreadable document: the root before the DOCTYPE (`CanMoveUnder`), and with PreserveStyle a comment or PI that came from an entity moved out of the root (written as a bare `&e;`) | S |
+| AU3 | PreserveStyle with CollectErrors, a read stopped early (MaxErrors, a limit): `mTailStart` stays 0 and `Write` appends the whole source again | S |
+| AU4 | Quadratic DTD work: `#IMPLIED` declarations have no limit and every start tag scans them all (887 KB: 2.8 s); the duplicate checks for ATTLIST and NOTATION | M |
+| AU5 | Typed mapping: values written differently for the same value (`10.0` as `10`: architecture §6 says unchanged ones stay), out-of-range floats read as infinity (it says range-checked), enum cases with one name under the naming policy | M |
+| AU6 | Smaller ones: a streamed DOCTYPE longer than the buffer has no source range; a renamed or added element gets the ATTLIST defaults of its name on re-reading; NMTOKENS values and PI data with outer spaces; `FixUnencodable` is quadratic; UTF-16 input above about 358 MB aborts (FormatCore reserves 3 bytes per byte) | M |
 | P7 | Phase 7's extras, as needed: `ReadSubtree`, the streaming writer, the external-entity resolver (`plan.md` §6) | M |
 | RV-L | Known limits kept: a CR in a comment or PI data reads back as LF (no escape exists); removing a specified attribute that has a DTD default lets the default return on reading; references to unread entities stay as written after the DOCTYPE is removed (`architecture.md` §4 "Edit dependencies") | S |
 | FC | FormatCore components not adopted, with reasons: `ErrorPolicy` (XML's recovery progress rule compares resume points, and its MaxErrors test counts the coming error: invariants `test-collect.sh` guards), `RangeTable` (its ranges carry a capacity `XmlNodeRecord` has no field for: a layout change to the hot node table), `InternTable` (the name table's entries carry XML state, QName splits and predefined namespace names, on the start-tag fast path; its hash and seed are FormatCore's), the shared `Planner` (the generator keeps its role planning, as KdlBeef's does). Revisit each with instruction counts | M |
