@@ -305,7 +305,10 @@ PI targets, entity and notation names. `XmlReadConfig.Namespaces = false` turns 
 ### The DTD
 
 `XmlDtd` holds general and parameter entities (first declaration binds), attribute declarations by
-element name ID (first definition binds), and notations. Entity values get character references
+element name ID (first definition binds), and notations. An element's `XmlAttributeDecls` keeps what a
+start tag needs apart from the rest: the declarations with a default (what to add) and the names whose
+values are tokenized; those that are neither (`#IMPLIED` CDATA) cost a start tag nothing, and past 16
+declarations the names are looked up in a set. Entity values get character references
 expanded and general references kept as written (§4.5); parameter-entity references inside
 declarations are an error in the internal subset. Content models are checked for syntax only,
 without recursion. Entity Declared (§4.1) is a WFC with no DTD, an internal subset with no external
@@ -618,9 +621,9 @@ KdlBeef's `[KdlObject]` design (`plan.md` §4.12) with XML's roles.
   `true`/`1`), range-checked; errors are `element: name: message`, located at the attribute or
   element (`XmlSerializer` raises the metadata mode to Positions). Writing goes through
   `XmlValueWriter` and changes nothing when the value is the same (`Holds`: a number, boolean or enum
-  name counts by what it reads as, so `10.0`, `007` and `1` for true stay), so a PreserveStyle document
-  stays byte-identical where the object did not change; only a List in one attribute is written anew
-  when its text differs. A `float` reads its text directly and writes its own shortest digits. A value with a character XML does not allow is an
+  name counts by what it reads as, so `10.0`, `007` and `1` for true stay; `XmlBind.SameValue` for the
+  items of a List in one attribute and a Dictionary's values), so a PreserveStyle document stays
+  byte-identical where the object did not change. A `float` reads its text directly and writes its own shortest digits. A value with a character XML does not allow is an
   `InvalidValue` error there (`CheckWritable`): it is data, where `XmlNode`'s setters treat it as a
   programming error. Lists write in one pass (`XmlChildCursor`,
   `XmlFreeChildCursor`: existing elements reused by position, new ones inserted after the last with
@@ -631,7 +634,10 @@ KdlBeef's `[KdlObject]` design (`plan.md` §4.12) with XML's roles.
 - **Converters** (`IXmlConverter<T>`, `[XmlConverter(typeof(T))]`, `[XmlUseConverter]`) read an
   `XmlValueRef` and write text (or nothing, which removes the value).
 - **Ownership** as KdlBeef: a null String, object or List field gets a new instance on read (from the
-  allocator when one is given); replaced List items are deleted without an allocator.
+  allocator when one is given); replaced List items are deleted without an allocator. A struct that
+  owns something (a String, a List, another such struct) gets a generated `XmlRelease()`, called for
+  the items a read replaces: a struct has no destructor. Two cases of an enum with one name under the
+  naming stop the build.
 - **Positions are lazy for memory input.** A read with positions from memory keeps the source and
   records offsets only; line and column are computed when asked (`TryGetSourceRange`, an error),
   through an index of line starts built on first use. Streams keep no source, so theirs are located
