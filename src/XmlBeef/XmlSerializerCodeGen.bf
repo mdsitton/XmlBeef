@@ -422,7 +422,7 @@ public static class XmlSerializerCodeGen
 			code.AppendF("{}switch ({})\n{}{{\n", indent, source, indent);
 			for (let field in type.GetFields())
 			{
-				if (!field.IsEnumCase)
+				if (!field.IsEnumCase || EnumEmit.RepeatsAValue(type, field))
 					continue;
 				code.AppendF("{}case .{}: _t.Append(", indent, field.Name);
 				AppendLiteral(code, ApplyNaming(field.Name, naming, .. scope .()));

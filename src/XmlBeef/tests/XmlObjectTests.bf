@@ -527,6 +527,19 @@ static class XmlObjectTests
 		ExpectError(XmlSerializer.Write(measures, scope String()), .InvalidValue, "9 is none of the cases");
 	}
 
+	/// Two cases of one value: both names are read, the first is written.
+	[Test]
+	public static void Enums_WithRepeatedValues()
+	{
+		let ports = scope TestPorts();
+		if (XmlSerializer.Read("<ports port='Http' list='Http Tls'><map><Http>Http</Http></map></ports>", ports) case .Err(let error))
+			Test.FatalError(error.ToString(.. scope String()));
+		Test.Assert(ports.port == .Web && ports.list[0] == .Web && ports.map[.Web] == .Http);
+		let output = scope String();
+		Test.Assert(XmlSerializer.Write(ports, output) case .Ok);
+		Test.Assert(output.Contains("port=\"Web\" list=\"Web Tls\"") && output.Contains("<Web>Web</Web>"), output);
+	}
+
 	/// A struct item that fails midway is in the list with what it read, for the list's owner to free
 	/// (test-leaks.sh finds it otherwise).
 	[Test]
@@ -587,6 +600,17 @@ static class XmlObjectTests
 		let shown = scope TestShown();
 		Test.Assert(XmlSerializer.Read("<shown label='a \"b\"'/>", shown) case .Ok && shown.label == "a \"b\"");
 	}
+}
+
+[AllowDuplicates]
+enum TestPort { Web = 80, Http = 80, Tls = 443 }
+
+[XmlObject(Name = "ports")]
+class TestPorts
+{
+	[XmlAttribute] public TestPort port;
+	[XmlAttribute] public List<TestPort> list ~ delete _;
+	[XmlMap(Style = .KeysAsNames)] public Dictionary<TestPort, TestPort> map ~ delete _;
 }
 
 [XmlObject(Name = "measures", Naming = .KebabCase)]

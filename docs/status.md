@@ -7,8 +7,8 @@ RV-L).
 
 | Check | Expected result |
 |-------|-----------------|
-| `beefbuild -test` (Debug checks) | 273/273 pass |
-| `beefbuild -test -config=TestRelease` (Release settings) | 273/273 pass |
+| `beefbuild -test` (Debug checks) | 274/274 pass |
+| `beefbuild -test -config=TestRelease` (Release settings) | 274/274 pass |
 | `./test-xml-conformance.sh` (Debug `XmlTester`; run `beefbuild` first) | In each of the document, events, rewrite, stream, stream-events, collect and stream-collect modes (the stream modes through a 16-byte buffer; the collect modes with CollectErrors): 957/957 valid and invalid cases accepted, 950/951 not-wf cases rejected, each with its golden message (`tests/errors/<ID>.err`) (the one is `hst-lhs-007`, listed in `tests/xmlconf/expected-failures.txt`: `plan.md` §9 item 6), 262/262 canonical outputs byte for byte; in rewrite mode every accepted case's suite form also survives the canonical writer. 59 of the 66 not-wf cases with unread external entities accepted (tolerated); 27 error cases logged; 274 XML 1.1 and 310 other-edition cases skipped; the 9 NAMESPACE="no" cases run with `-no-ns` |
 | `BIN=./build/Release_Linux64/XmlTester/XmlTester ./test-xml-conformance.sh` (run `beefbuild -config=Release` first) | Same as Debug |
 | `./test-svg-corpus.sh` (and with the Release `BIN`) | 2390/2390 SVGs (W3C SVG 1.1 suite and resvg): read as a document, same suite form from events and from a stream with a 16-byte buffer, kept by the canonical writer, which is a fixed point |
@@ -16,7 +16,7 @@ RV-L).
 | `./test-collect.sh` (and with the Release `BIN`) | Every suite case of the selection and every corpus SVG, mutated 10 times per seed for 2 seeds (8782 runs), read with CollectErrors from memory and through a 16-byte stream: no crash, no hang, the same errors and document both ways. Run with `SEEDS=5 ROUNDS=20` (21955 runs) at the end of the collect-errors work |
 | `./test-leaks.sh` | No leaks (LeakSanitizer over the TestRelease `[Test]`s) |
 | `./test-codegen.sh` | 24/24 `[XmlObject]` fixtures (`tests/codegen/src/Fixtures.bf`), each built alone: 19 mappings the generator must reject stop the build with their message (roles, collisions by name, of enum cases too, alias, inheritance and overlapping namespaces, invalid names, catch-alls, dictionaries, converters), 5 positive controls build, among them `OkRegisteredConverter` (a converter in the fixture project while a second project, `Other`, also depends on XmlBeef: the bug-1 regression) and `OkSelfReference` |
-| `bash ./win-test.sh` (Test and TestRelease, Windows BeefBuild under Proton) | 273/273 pass in both |
+| `bash ./win-test.sh` (Test and TestRelease, Windows BeefBuild under Proton) | 274/274 pass in both |
 | FormatCore's `bash tools/sync.sh <XmlBeef> --check` (run in a FormatCore checkout) | PASS: the vendored scripts, bench-kit and the AGENTS.md region match FormatCore's |
 | `tests/fetch-suites.sh` | W3C XML Conformance Test Suite 20130923 (2,585 cases), W3C SVG 1.1 Second Edition suite (606 SVGs), resvg test SVGs (1,784), each verified by SHA-256 or commit |
 | `bench/compare/run.sh` (XmlBeef's columns: `beefbuild -config=Release` first) | The existing implementations and `XmlBeef` / `XmlBeef reader`, whose check lines match libxml2's on all eight inputs; results in `bench/compare/results.md` (2026-10-02, load 7–12; each cell rerun in fresh processes until 3 agree within 5%, `bench/compare/measure.sh`; 3 of 304 cells did not, marked `~`; since 2026-10-03 measure.sh is FormatCore's bench-kit, ±10%) and `docs/benchmark.svg`: the document 1.65–2.7× roxmltree, the reader 1.4–2.7× quick-xml and the fastest reader on every input; the targets (`plan.md` §2.2) are met |
