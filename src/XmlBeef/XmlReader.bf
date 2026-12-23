@@ -400,7 +400,15 @@ public class XmlReader
 	internal bool Locate(int offset, out int line, out int column)
 	{
 		if (mStreaming)
+		{
+			if (mStream.mDocTypeLine > 0 && offset == mStream.mDocTypeStart)
+			{
+				line = mStream.mDocTypeLine;
+				column = mStream.mDocTypeColumn;
+				return true;
+			}
 			return mStream.mCursor.Locate(offset, out line, out column);
+		}
 		return mBytes.mCursor.Locate(offset, out line, out column);
 	}
 }

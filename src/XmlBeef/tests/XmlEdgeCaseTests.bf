@@ -212,6 +212,71 @@ static class XmlEdgeCaseTests
 	}
 
 	[Test] public static void Edge068_FirstAttributeDefinitionBinds() => Accepts("<!DOCTYPE a [<!ATTLIST a b CDATA \"1\"><!ATTLIST a b CDATA \"2\">]><a/>", "<a b=\"1\"></a>");
+	/// More declarations and attributes than are compared one by one mean the same.
+	[Test]
+	public static void Edge068_ManyDeclarationsAndAttributes()
+	{
+		for (int count in int[?](3, 16, 17, 40))
+		{
+			let input = scope String("<!DOCTYPE a [<!ATTLIST a");
+			let tag = scope String("<a");
+			for (int i < count)
+			{
+				// By turns: a default (sometimes given), tokens (given), tokens with a default, nothing
+				switch (i % 4)
+				{
+				case 0:
+					input.AppendF(" n{} CDATA ' d{} '", i, i);
+					if (i % 8 == 0)
+						tag.AppendF(" n{}=' g '", i);
+				case 1:
+					input.AppendF(" n{} NMTOKENS #IMPLIED", i);
+					tag.AppendF(" n{}='  p   q '", i);
+				case 2:
+					input.AppendF(" n{} (x|y) ' y '", i);
+				default:
+					input.AppendF(" n{} CDATA #IMPLIED", i);
+				}
+			}
+			// (Declared already: these do nothing)
+			input.Append(">\n<!ATTLIST a");
+			for (int i < count)
+				input.AppendF(" n{} NMTOKENS 'other'", i);
+			input.Append(">]>");
+			let doc = scope XmlDocument();
+			let text = scope $"{input}{tag}/>";
+			Test.Assert(doc.Read(text) case .Ok);
+			Test.Assert(doc.Root.Attributes.Count == count - count / 4, scope $"{count}: {doc.Root.Attributes.Count}");
+			for (int i < count)
+			{
+				bool present = doc.Root.TryGetAttribute(scope $"n{i}", let value);
+				Test.Assert(present == (i % 4 != 3));
+				if (present)
+				{
+					let want = scope String();
+					switch (i % 4)
+					{
+					case 0:
+						if ((i % 8) == 0)
+							want.Append(" g ");
+						else
+							want.AppendF(" d{} ", i);
+					case 1: want.Append("p q");
+					default: want.Append("y");
+					}
+					Test.Assert(value == want, scope $"n{i} of {count}: `{value}`, expected `{want}`");
+				}
+			}
+		}
+		// Notations: the first of a name is kept
+		let notations = scope String("<!DOCTYPE a [");
+		for (int i < 60)
+			notations.AppendF("<!NOTATION n{} SYSTEM 's{}'>", i % 30, i);
+		notations.Append("]><a/>");
+		let doc = scope XmlDocument();
+		Test.Assert(doc.Read(notations) case .Ok && doc.Notations.Length == 30 && doc.Notations[29].mSystemId == "s29");
+	}
+
 	[Test] public static void Edge069_AngleBracketInDefault() => Rejects("<!DOCTYPE a [<!ATTLIST a b CDATA \"<\">]><a/>", .UnexpectedChar);
 
 	// Character data, CDATA, comments, PIs

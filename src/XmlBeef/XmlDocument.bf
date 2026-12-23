@@ -367,7 +367,8 @@ public class XmlDocument
 	// Reading
 
 	/// @brief Replace the document's content with the XML document in `input`, using ReadConfig.
-	/// @param input The document's bytes (any supported encoding; see XmlReader).
+	/// @param input The document's bytes (any supported encoding; see XmlReader). Not a view of this
+	/// document's own text (a CDATA section of it), which reading releases first: copy that.
 	/// @return .Ok, or the first error; the document is then empty.
 	public Result<void, XmlParseError> Read(StringView input)
 	{
@@ -375,7 +376,8 @@ public class XmlDocument
 	}
 
 	/// @brief Replace the document's content with the XML document in `input`.
-	/// @param input The document's bytes (any supported encoding; see XmlReader).
+	/// @param input The document's bytes (any supported encoding; see XmlReader). Not a view of this
+	/// document's own text (a CDATA section of it), which reading releases first: copy that.
 	/// @param config Namespaces, DTD handling, limits and the source name.
 	/// @return .Ok, or the first error; the document is then empty.
 	public Result<void, XmlParseError> Read(StringView input, XmlReadConfig config)

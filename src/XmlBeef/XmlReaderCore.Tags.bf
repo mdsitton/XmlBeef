@@ -382,26 +382,38 @@ extension XmlReaderCore<TCursor>
 
 	/// Applies the element type's ATTLIST declarations: declared types normalize specified values, and
 	/// defaults are added for attributes the tag omits (§3.3.2, §3.3.3).
-	Result<void, XmlFailure> ApplyDeclarations(List<XmlAttributeDecl> declarations, int tagStart)
+	Result<void, XmlFailure> ApplyDeclarations(XmlAttributeDecls declarations, int tagStart)
 	{
-		for (let declaration in declarations)
+		int specified = mAttributes.Count;
+		if (declarations.HasTokenized)
 		{
-			int index = -1;
-			for (int i < mAttributes.Count)
+			for (int i < specified)
 			{
-				if (mAttributes[i].mName == declaration.mName)
-				{
-					index = i;
-					break;
-				}
+				if (declarations.IsTokenized(mAttributes[i].mName))
+					NormalizeTokens(ref mAttributes[i]);
 			}
-			if (index >= 0)
+		}
+		if (declarations.mDefaults.IsEmpty)
+			return .Ok;
+		// The tag's own attributes, looked up in a set when they are many
+		bool many = specified > XmlAttributeDecls.cScanned;
+		if (many)
+		{
+			mSeenNames.Clear();
+			for (int i < specified)
+				mSeenNames.Add(mAttributes[i].mName);
+		}
+		for (let declaration in declarations.mDefaults)
+		{
+			bool present = false;
+			if (many)
+				present = mSeenNames.Contains(declaration.mName);
+			else
 			{
-				if (declaration.mType != .CData)
-					NormalizeTokens(ref mAttributes[index]);
-				continue;
+				for (int i = 0; i < specified && !present; i++)
+					present = mAttributes[i].mName == declaration.mName;
 			}
-			if (declaration.mDefault != .Value && declaration.mDefault != .Fixed)
+			if (present)
 				continue;
 			if (mConfig.MaxAttributesPerElement > 0 && mAttributes.Count >= mConfig.MaxAttributesPerElement)
 				return .Err(Fail(.ResourceLimitExceeded, scope $"The element has more attributes than MaxAttributesPerElement ({mConfig.MaxAttributesPerElement})", tagStart));

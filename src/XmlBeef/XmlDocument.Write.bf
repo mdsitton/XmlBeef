@@ -392,21 +392,19 @@ extension XmlDocument
 	{
 		if (!mFixing)
 			return;
-		int i = start;
+		int i = NextUnencodable(output, start);
+		if (i >= output.Length)
+			return;
+		// The piece from there on, written again with its replacements
+		let piece = scope String();
+		piece.Append(output.Substring(i));
+		output.RemoveToEnd(i);
 		let replacement = scope String();
-		while (i < output.Length)
+		int run = 0;
+		i = 0;
+		while (i < piece.Length)
 		{
-			if ((uint8)output[i] < 0x80)
-			{
-				i++;
-				continue;
-			}
-			char32 c = Utf8.Decode(output.Ptr, i, let length);
-			if (Encoder.CanEncode(c, mFixEncoding))
-			{
-				i += length;
-				continue;
-			}
+			char32 c = Utf8.Decode(piece.Ptr, i, let length);
 			replacement.Clear();
 			bool replace = false;
 			switch (mFixOptions.Unencodable)
@@ -430,15 +428,34 @@ extension XmlDocument
 				replace = mFixOptions.Handler != null && mFixOptions.Handler(c, context, replacement);
 			default:
 			}
-			if (!replace)
+			if (replace)
 			{
-				i += length;
+				output.Append(piece.Substring(run, i - run));
+				output.Append(replacement);
+				run = i + length;
+			}
+			i = NextUnencodable(piece, i + length);
+		}
+		output.Append(piece.Substring(run));
+	}
+
+	/// The first character of `text` from `from` on that mFixEncoding cannot hold, or its length.
+	int NextUnencodable(StringView text, int from)
+	{
+		int i = from;
+		while (i < text.Length)
+		{
+			if ((uint8)text[i] < 0x80)
+			{
+				i++;
 				continue;
 			}
-			output.Remove(i, length);
-			output.Insert(i, replacement);
-			i += replacement.Length;
+			char32 c = Utf8.Decode(text.Ptr, i, let length);
+			if (!Encoder.CanEncode(c, mFixEncoding))
+				return i;
+			i += length;
 		}
+		return text.Length;
 	}
 
 	/// Text: `&` and `<` escaped, `>` after `]]`, and CR as `&#13;` (a literal one would be read as a

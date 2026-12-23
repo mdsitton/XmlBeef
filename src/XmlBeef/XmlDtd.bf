@@ -68,6 +68,67 @@ internal struct XmlAttributeDecl
 	public bool mExpanded;
 }
 
+/// The attribute declarations of one element type, kept by what they do to a start tag, so that a tag
+/// costs time for its own attributes and the defaults it gets, not for every declaration (a CDATA
+/// attribute without a default is only a name that is taken).
+internal class XmlAttributeDecls
+{
+	/// Up to this many names are compared one by one, more are looked up in a set.
+	public const int cScanned = 16;
+
+	/// Those with a default (Fixed, Value), in order.
+	public List<XmlAttributeDecl> mDefaults ~ delete _;
+	/// The names of those of a type other than CDATA, whose values are normalized; the set of them when
+	/// there are many.
+	List<XmlNameId> mTokenized ~ delete _;
+	HashSet<XmlNameId> mTokenizedSet ~ delete _;
+	/// Every declared name (the first declaration of a name binds).
+	List<XmlNameId> mNames ~ delete _;
+	HashSet<XmlNameId> mNameSet ~ delete _;
+
+	public this()
+	{
+		mDefaults = new .();
+		mTokenized = new .();
+		mNames = new .();
+	}
+
+	/// Adds a declaration, unless its name has one.
+	public void Add(XmlAttributeDecl declaration)
+	{
+		if (Contains(mNames, mNameSet, declaration.mName))
+			return;
+		Add(mNames, ref mNameSet, declaration.mName);
+		if (declaration.mType != .CData)
+			Add(mTokenized, ref mTokenizedSet, declaration.mName);
+		if (declaration.mDefault == .Value || declaration.mDefault == .Fixed)
+			mDefaults.Add(declaration);
+	}
+
+	public bool HasTokenized => !mTokenized.IsEmpty;
+
+	/// Whether the attribute is declared with a type other than CDATA.
+	public bool IsTokenized(XmlNameId name) => Contains(mTokenized, mTokenizedSet, name);
+
+	static bool Contains(List<XmlNameId> names, HashSet<XmlNameId> set, XmlNameId name)
+	{
+		return set != null ? set.Contains(name) : names.Contains(name);
+	}
+
+	static void Add(List<XmlNameId> names, ref HashSet<XmlNameId> set, XmlNameId name)
+	{
+		names.Add(name);
+		if (set != null)
+			set.Add(name);
+		else if (names.Count > cScanned)
+		{
+			set = new .();
+			for (let other in names)
+				set.Add(other);
+		}
+	}
+}
+
 /// A general or parameter entity declared in the internal subset.
 internal class XmlEntity
 {
@@ -102,8 +163,10 @@ internal class XmlDtd
 	public Dictionary<StringView, XmlEntity> mGeneral ~ DeleteDictionaryAndValues!(_);
 	public Dictionary<StringView, XmlEntity> mParameter ~ DeleteDictionaryAndValues!(_);
 	/// Attribute declarations by element name.
-	public Dictionary<XmlNameId, List<XmlAttributeDecl>> mAttributes ~ DeleteDictionaryAndValues!(_);
+	public Dictionary<XmlNameId, XmlAttributeDecls> mAttributes ~ DeleteDictionaryAndValues!(_);
 	public List<XmlNotation> mNotations ~ delete _;
+	/// Their names, once there are more than a few.
+	HashSet<StringView> mNotationNames ~ delete _;
 	XmlTextArena mText ~ delete _;
 
 	/// A DOCTYPE was read.
@@ -140,10 +203,11 @@ internal class XmlDtd
 		for (let entity in mParameter.Values)
 			delete entity;
 		mParameter.Clear();
-		for (let list in mAttributes.Values)
-			delete list;
+		for (let declarations in mAttributes.Values)
+			delete declarations;
 		mAttributes.Clear();
 		mNotations.Clear();
+		DeleteAndNullify!(mNotationNames);
 		mText.Reset();
 		mPresent = false;
 		mHasExternalSubset = false;
@@ -161,23 +225,39 @@ internal class XmlDtd
 
 	/// The attribute declarations of an element type, or null.
 	[Inline]
-	public List<XmlAttributeDecl> GetAttributes(XmlNameId element)
+	public XmlAttributeDecls GetAttributes(XmlNameId element)
 	{
 		if (mAttributes.Count == 0)
 			return null;
-		if (mAttributes.TryGetValue(element, let list))
-			return list;
+		if (mAttributes.TryGetValue(element, let declarations))
+			return declarations;
 		return null;
 	}
 
-	/// The notation named `name`, or null.
-	public XmlNotation* FindNotation(StringView name)
+	/// Whether a notation is named `name`.
+	public bool HasNotation(StringView name)
 	{
-		for (var notation in ref mNotations)
+		if (mNotationNames != null)
+			return mNotationNames.Contains(name);
+		for (let notation in mNotations)
 		{
 			if (notation.mName == name)
-				return &notation;
+				return true;
 		}
-		return null;
+		return false;
+	}
+
+	/// Adds a notation (whose text the DTD owns).
+	public void AddNotation(XmlNotation notation)
+	{
+		mNotations.Add(notation);
+		if (mNotationNames != null)
+			mNotationNames.Add(notation.mName);
+		else if (mNotations.Count > 16)
+		{
+			mNotationNames = new .();
+			for (let other in mNotations)
+				mNotationNames.Add(other.mName);
+		}
 	}
 }

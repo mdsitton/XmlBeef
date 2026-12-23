@@ -119,6 +119,10 @@ internal class XmlReaderCoreBase
 	internal bool mSeenDocType;
 	/// The DOCTYPE being read: where it and its internal subset start.
 	internal int mDocTypeStart;
+	/// Its line and column, from a stream whose window may leave it before the DocType event (0: not
+	/// located): the window keeps the internal subset, not what is before it.
+	internal int mDocTypeLine;
+	internal int mDocTypeColumn;
 	internal int mSubsetStart;
 	internal XmlParseError mError;
 	internal XmlReadConfig mConfig;
@@ -240,6 +244,8 @@ internal class XmlReaderCoreBase
 		mContentStart = 0;
 		mSeenDocType = false;
 		mDocTypeStart = 0;
+		mDocTypeLine = 0;
+		mDocTypeColumn = 0;
 		mSubsetStart = -1;
 		for (let frame in mFrames)
 			frame.mEntity.mExpanding = false;

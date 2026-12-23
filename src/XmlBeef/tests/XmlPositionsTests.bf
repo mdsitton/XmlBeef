@@ -74,6 +74,31 @@ static class XmlPositionsTests
 		AssertRange(mb, 3, 3, 25, 4);
 	}
 
+	/// A DOCTYPE longer than the stream's buffer has the range it has from memory.
+	[Test]
+	public static void Positions_LongDocTypeFromAStream()
+	{
+		let input = scope String("<!-- a comment before it -->\n  <!DOCTYPE r [\n");
+		for (int i < 40)
+			input.AppendF("<!ENTITY e{} \"some text\">\n", i);
+		input.Append("]>\n<r/>");
+		var config = XmlReadConfig();
+		config.MetadataMode = .Positions;
+		let memory = scope XmlDocument();
+		Test.Assert(memory.Read(input, config) case .Ok);
+		Test.Assert(memory.DocType.TryGetSourceRange(let expected));
+		Test.Assert(expected.mLine == 2 && expected.mColumn == 3);
+		for (int buffer in int[?](16, 64, 100, 0))
+		{
+			config.StreamBufferBytes = buffer;
+			let doc = scope XmlDocument();
+			Test.Assert(doc.Read(scope XmlStreamTests.TrickleStream(input, 7), config) case .Ok);
+			Test.Assert(doc.DocType.TryGetSourceRange(let range), scope $"buffer {buffer}");
+			AssertRange(range, expected.mLine, expected.mColumn, expected.mOffset, expected.mLength);
+			Test.Assert(doc.Root.TryGetSourceRange(let root) && root.mLine == 44);
+		}
+	}
+
 	[Test]
 	public static void Positions_InsideEntitiesAreTheReference()
 	{

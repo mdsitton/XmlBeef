@@ -51,6 +51,8 @@ extension XmlReaderCore<TCursor>
 			mState = .InternalSubset;
 			// The whole subset stays in the window, for the DocType event's InternalSubset
 			mRetain = mSubsetStart;
+			if (mCursor.LocatesOnlyForward && !mCursor.Locate(mDocTypeStart, out mDocTypeLine, out mDocTypeColumn))
+				mDocTypeLine = 0;
 			return cNoEvent;
 		}
 		mSubsetStart = -1;
@@ -414,23 +416,13 @@ extension XmlReaderCore<TCursor>
 			}
 			if (!process)
 				continue;
-			List<XmlAttributeDecl> list;
-			if (!mDtd.mAttributes.TryGetValue(element, out list))
+			XmlAttributeDecls declarations;
+			if (!mDtd.mAttributes.TryGetValue(element, out declarations))
 			{
-				list = new .();
-				mDtd.mAttributes[element] = list;
+				declarations = new .();
+				mDtd.mAttributes[element] = declarations;
 			}
-			bool declared = false;
-			for (let existing in list)
-			{
-				if (existing.mName == declaration.mName)
-				{
-					declared = true;
-					break;
-				}
-			}
-			if (!declared)
-				list.Add(declaration);
+			declarations.Add(declaration);
 		}
 	}
 
@@ -631,7 +623,7 @@ extension XmlReaderCore<TCursor>
 		if (At(p) != '>')
 			return .Err(FailInDeclaration(p, "`>` to end the notation declaration"));
 		mPos = p + 1;
-		if (mConfig.DtdMode != .Internal || mDtd.FindNotation(name) != null)
+		if (mConfig.DtdMode != .Internal || mDtd.HasNotation(name))
 			return .Ok;
 		XmlNotation notation;
 		notation.mName = mDtd.Own(name);
@@ -648,7 +640,7 @@ extension XmlReaderCore<TCursor>
 		notation.mSystemId = mDtd.Own(systemId);
 		notation.mHasPublicId = hasPublic;
 		notation.mHasSystemId = hasSystem;
-		mDtd.mNotations.Add(notation);
+		mDtd.AddNotation(notation);
 		return .Ok;
 	}
 
