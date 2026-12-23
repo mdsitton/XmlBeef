@@ -80,7 +80,9 @@ extension XmlDocument
 	{
 		let order = scope List<uint32>();
 		LiveOrder(order);
-		uint32[] map = scope uint32[mNodes.Count];
+		// (On the heap: as long as the document has nodes)
+		uint32[] map = new uint32[mNodes.Count];
+		defer delete map;
 		for (int i < order.Count)
 			map[order[i]] = (uint32)i;
 

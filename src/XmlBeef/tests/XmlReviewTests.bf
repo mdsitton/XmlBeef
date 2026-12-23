@@ -334,6 +334,54 @@ static class XmlReviewTests
 		Test.Assert(again.Root.Text == "a]]>");
 	}
 
+	/// R03 between two pieces of kept source: removing what was between them must not join them into `]]>`
+	/// (not allowed in text) or two line ends into one CRLF.
+	[Test]
+	public static void R03_KeptTextJoinedByARemoval()
+	{
+		var config = XmlReadConfig();
+		config.MetadataMode = .PreserveStyle;
+		for (let input in StringView[]("<r>a]]<b/>>c</r>", "<r>a]<b/>]>c</r>", "<r>a]]<b/>&gt;c</r>", "<r>a]]<b/>></r>",
+			"<!DOCTYPE r [<!ENTITY e 'x'>]><r>a]]<b/>>&e;</r>", "<!DOCTYPE r [<!ENTITY e '<i/>'>]><r>a]]<b/>>&e;</r>",
+			"<r>x\r<b/>\ny</r>", "<r>x\r<b/>\r\ny</r>", "<r>x\r\n<b/>\ny</r>", "<!DOCTYPE r [<!ENTITY e '<i/>'>]><r>a\r<b/>\n&e;</r>"))
+		{
+			let doc = scope XmlDocument();
+			Test.Assert(doc.Read(input, config) case .Ok);
+			Test.Assert(doc.Write(.. scope String()) == input);
+			doc.Root.Find("b").Remove();
+			let written = doc.Write(.. scope String());
+			let again = scope XmlDocument();
+			if (again.Read(written) case .Err(let error))
+				Test.FatalError(scope $"`{input}` wrote `{written}`: {error}");
+			Test.Assert(again.Root.AppendInnerText(.. scope String()) == doc.Root.AppendInnerText(.. scope String()), scope $"`{input}` wrote `{written}`");
+		}
+		// The same line ends with text added in code
+		let doc = scope XmlDocument();
+		Test.Assert(doc.Read("<r>x\r<b/></r>", config) case .Ok);
+		doc.Root.LastChild.Remove();
+		doc.Root.AddText("\ny");
+		let again = scope XmlDocument();
+		Test.Assert(again.Read(doc.Write(.. scope String())) case .Ok);
+		Test.Assert(again.Root.Text == "x\n\ny");
+	}
+
+	/// Compact's table of new IDs is as long as the document: not on the stack.
+	[Test]
+	public static void Compact_ManyNodesOnASmallStack()
+	{
+		let input = scope String("<r>");
+		for (int i < 200000)
+			input.Append("<a/>");
+		input.Append("</r>");
+		XmlDocument doc = scope .();
+		Test.Assert(doc.Read(input) case .Ok);
+		doc.Root.FirstChild.Remove();
+		let thread = scope System.Threading.Thread(new [&]() => { doc.Compact(); }, 256 * 1024);
+		thread.Start(false);
+		thread.Join();
+		Test.Assert(doc.Root.IsValid && doc.Write(.. scope String()).Length == input.Length - 4 + 1);
+	}
+
 	[Test]
 	public static void R10_CarriageReturnsInCData()
 	{

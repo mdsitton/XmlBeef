@@ -283,9 +283,11 @@ extension XmlDocument
 				continue;
 			}
 			let flags = StyleFlags(id);
+			int before = output.Length;
 			if (flags.HasFlag(.Shared))
 			{
 				id = WriteGroup(id, writeStart, output);
+				KeepLineEndsApart(output, before);
 				continue;
 			}
 			ref XmlNodeRecord node = ref mNodes[id];
@@ -293,7 +295,12 @@ extension XmlDocument
 			{
 				// Unchanged: as read, with the text before it unless it moved
 				let style = mNodeStyles[id];
-				output.Append(Source(flags.HasFlag(.LeadingDirty) ? style.mStart : style.mLead, style.mEnd));
+				let source = Source(flags.HasFlag(.LeadingDirty) ? style.mStart : style.mLead, style.mEnd);
+				if (node.mKind == .Text && CompletesCDataEnd(output, source))
+					WriteLeaf(node, output);
+				else
+					output.Append(source);
+				KeepLineEndsApart(output, before);
 				id = node.mNextSibling;
 				continue;
 			}
@@ -310,11 +317,39 @@ extension XmlDocument
 				WriteEndTagPreserving(id, output);
 			}
 			else
+			{
 				WriteGenerated(id, output);
+				KeepLineEndsApart(output, before);
+			}
 			id = mNodes[id].mNextSibling;
 		}
 		if (mPreserve)
 			output.Append(Source(mTailStart, mSource.Length));
+	}
+
+	/// Whether `source`, text kept as written, would complete a `]]>` with the brackets the output ends
+	/// with (character data: what was between the two is gone), which text cannot contain. Generated text
+	/// looks for them itself (AppendTextEscaped).
+	static bool CompletesCDataEnd(String output, StringView source)
+	{
+		int brackets = 0;
+		while (brackets < 2 && brackets < output.Length && output[output.Length - 1 - brackets] == ']')
+			brackets++;
+		if (brackets == 0)
+			return false;
+		int more = 0;
+		while (more < source.Length && source[more] == ']')
+			more++;
+		return more < source.Length && source[more] == '>' && brackets + more >= 2;
+	}
+
+	/// A CR the source had as a line end, followed after an edit by text that starts with an LF, would
+	/// read back as one CRLF: it is written as the LF it stands for. (`before` is where the text written
+	/// last starts; unedited, no piece starts inside a CRLF.)
+	static void KeepLineEndsApart(String output, int before)
+	{
+		if (before > 0 && before < output.Length && output[before - 1] == '\r' && output[before] == '\n')
+			output[before - 1] = '\n';
 	}
 
 	/// The text before a node: from the source when it is still in its place, a line break before a
@@ -391,8 +426,9 @@ extension XmlDocument
 			end = Math.Max(end, mNodeStyles[next].mEnd);
 			last = next;
 		}
-		if (clean)
-			output.Append(Source(headStyle.mFlags.HasFlag(.LeadingDirty) ? headStyle.mStart : headStyle.mLead, end));
+		let source = Source(headStyle.mFlags.HasFlag(.LeadingDirty) ? headStyle.mStart : headStyle.mLead, end);
+		if (clean && !(mNodes[head].mKind == .Text && CompletesCDataEnd(output, source)))
+			output.Append(source);
 		else
 		{
 			WriteLeading(head, writeStart, output);
