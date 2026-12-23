@@ -405,8 +405,7 @@ extension XmlReaderCore<TCursor>
 				continue;
 			if (mConfig.MaxAttributesPerElement > 0 && mAttributes.Count >= mConfig.MaxAttributesPerElement)
 				return .Err(Fail(.ResourceLimitExceeded, scope $"The element has more attributes than MaxAttributesPerElement ({mConfig.MaxAttributesPerElement})", tagStart));
-			if (declaration.mExpanded)
-				Try!(CountExpansion(declaration.mDefaultValue.Length, tagStart, 1));
+			Try!(CountDefault(declaration, tagStart));
 			AttributeRecord attribute = default;
 			attribute.mName = declaration.mName;
 			attribute.mValue = declaration.mDefaultValue;

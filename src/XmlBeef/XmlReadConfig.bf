@@ -82,14 +82,17 @@ public struct XmlReadConfig
 	/// @brief Maximum nesting of entity references inside entity replacement text. 0 = unlimited.
 	public int MaxEntityDepth = 20;
 	/// @brief Maximum number of bytes produced by expanding entity references, in content and in
-	/// attribute values (defaulted attributes included), over the whole document. 0 = unlimited.
+	/// attribute values (defaults built from references included, each time one is applied), over the
+	/// whole document. Defaults without references count against MaxEntityAmplification only.
+	/// 0 = unlimited.
 	public int MaxEntityExpansionBytes = 10000000;
 	/// @brief Once expansion has produced this many bytes, it may produce at most
 	/// MaxEntityAmplification times the document read so far (in UTF-8 bytes, up to the end of the
 	/// reference being expanded). The same from memory and from a stream whatever its buffer; input after
 	/// the reference does not count. 0 = the ratio applies from the start.
 	public int EntityAmplificationThreshold = 1 << 20;
-	/// @brief Maximum ratio of expanded bytes to the document read so far, past
+	/// @brief Maximum ratio of the bytes that entity references and attribute defaults (` name="value"`
+	/// for each one a DTD adds to an element) produce to the document read so far, past
 	/// EntityAmplificationThreshold. 0 = no ratio.
 	public int MaxEntityAmplification = 10;
 

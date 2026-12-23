@@ -197,6 +197,8 @@ internal class XmlReaderCoreBase
 
 	/// Bytes produced by entity expansion so far.
 	internal int mExpandedBytes;
+	/// Bytes the applied attribute defaults add, written out (what references produced is counted above).
+	internal int mDefaultedBytes;
 	internal int mElementCount;
 
 	internal const StringView cXmlNamespace = "http://www.w3.org/XML/1998/namespace";
@@ -275,6 +277,7 @@ internal class XmlReaderCoreBase
 		mHasSystemId = false;
 		mInternalSubset = default;
 		mExpandedBytes = 0;
+		mDefaultedBytes = 0;
 		mElementCount = 0;
 		mXmlPrefix = XmlNameTable.cXml;
 		mXmlnsPrefix = XmlNameTable.cXmlns;
@@ -642,12 +645,35 @@ internal class XmlReaderCore<TCursor> : XmlReaderCoreBase where TCursor : IXmlCu
 		mExpandedBytes += bytes;
 		if (mConfig.MaxEntityExpansionBytes > 0 && mExpandedBytes > mConfig.MaxEntityExpansionBytes)
 			return .Err(Fail(.ResourceLimitExceeded, scope $"Entity expansion produces more than MaxEntityExpansionBytes ({mConfig.MaxEntityExpansionBytes})", refStart, refLength));
+		return CheckAmplification(refStart, refLength);
+	}
+
+	/// Counts an attribute default applied to the tag at `tagStart` against the amplification ratio, as
+	/// the bytes of ` name="value"`: the tag did not hold them, and an element can have thousands. A
+	/// default built from entity references counts as an expansion too, each time.
+	Result<void, XmlFailure> CountDefault(XmlAttributeDecl declaration, int tagStart)
+	{
+		mDefaultedBytes += mNames[declaration.mName].Length + 4;
+		if (declaration.mExpanded)
+			return CountExpansion(declaration.mDefaultValue.Length, tagStart, 1);
+		mDefaultedBytes += declaration.mDefaultValue.Length;
+		return CheckAmplification(tagStart, 1);
+	}
+
+	/// What entities and attribute defaults produced so far, against MaxEntityAmplification.
+	Result<void, XmlFailure> CheckAmplification(int refStart, int refLength)
+	{
+		int produced = mExpandedBytes + mDefaultedBytes;
 		// Against the document read so far, up to the end of the (outermost) reference: the same from
 		// memory and from a stream whatever its buffer, and input after it cannot dilute the ratio
 		int consumed = (mFrames.Count == 0) ? refStart + refLength : mFrames[0].mRefOffset + mFrames[0].mRefLength;
-		if (mConfig.MaxEntityAmplification > 0 && mExpandedBytes > mConfig.EntityAmplificationThreshold &&
-			mExpandedBytes / Math.Max(consumed, 1) >= mConfig.MaxEntityAmplification)
-			return .Err(Fail(.ResourceLimitExceeded, scope $"Entity expansion produces more than MaxEntityAmplification ({mConfig.MaxEntityAmplification}) times the document read up to the reference", refStart, refLength));
+		if (mConfig.MaxEntityAmplification > 0 && produced > mConfig.EntityAmplificationThreshold &&
+			produced / Math.Max(consumed, 1) >= mConfig.MaxEntityAmplification)
+		{
+			StringView source = mExpandedBytes >= mDefaultedBytes ? "Entity expansion produces" : "Attribute defaults produce";
+			StringView place = mExpandedBytes >= mDefaultedBytes ? "reference" : "element";
+			return .Err(Fail(.ResourceLimitExceeded, scope $"{source} more than MaxEntityAmplification ({mConfig.MaxEntityAmplification}) times the document read up to the {place}", refStart, refLength));
+		}
 		return .Ok;
 	}
 

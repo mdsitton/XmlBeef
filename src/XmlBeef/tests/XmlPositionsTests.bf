@@ -123,6 +123,54 @@ static class XmlPositionsTests
 		RejectsWith(input, .ResourceLimitExceeded, config);
 	}
 
+	/// Attribute defaults amplify the input as entities do, without a reference: one long default on many
+	/// elements, or many short ones. What they add is held to the same ratio.
+	[Test]
+	public static void Limits_AttributeDefaultsAmplify()
+	{
+		let long = scope String("<!DOCTYPE r [<!ATTLIST a d CDATA \"");
+		long.Append('x', 10000);
+		long.Append("\">]><r>");
+		for (int i < 2000)
+			long.Append("<a/>");
+		long.Append("</r>");
+		let many = scope String("<!DOCTYPE r [<!ATTLIST a");
+		for (int i < 2000)
+			many.AppendF(" d{} CDATA ''", i);
+		many.Append(">]><r>");
+		for (int i < 1000)
+			many.Append("<a/>");
+		many.Append("</r>");
+		for (let input in String[](long, many))
+		{
+			Rejects(input, .ResourceLimitExceeded);
+			for (let mode in XmlMetadataMode[](.None, .PreserveStyle))
+			{
+				var config = XmlReadConfig();
+				config.MetadataMode = mode;
+				let doc = scope XmlDocument();
+				Test.Assert(doc.Read(input, config) case .Err(let error) && error.mKind == .ResourceLimitExceeded);
+				int64 offset = error.mOffset;
+				config.StreamBufferBytes = 64;
+				Test.Assert(doc.Read(scope XmlStreamTests.TrickleStream(input, 16), config) case .Err(let streamed) && streamed.mOffset == offset);
+			}
+			var unlimited = XmlReadConfig();
+			unlimited.MaxEntityAmplification = 0;
+			Test.Assert(scope XmlDocument().Read(input, unlimited) case .Ok);
+		}
+		// A large document whose elements each get a small default reads, past MaxEntityExpansionBytes too
+		// (nothing was expanded from a reference)
+		let ordinary = scope String("<!DOCTYPE r [<!ATTLIST item unit CDATA \"px\" kind (a|b) \"a\">]><r>");
+		for (int i < 50000)
+			ordinary.Append("<item>some text of an ordinary length</item>");
+		ordinary.Append("</r>");
+		var config = XmlReadConfig();
+		config.MaxEntityExpansionBytes = 1000;
+		let doc = scope XmlDocument();
+		Test.Assert(doc.Read(ordinary, config) case .Ok);
+		Test.Assert(doc.Root.FirstChild.GetAttribute("unit") == "px");
+	}
+
 	[Test]
 	public static void Limits_HugePreset()
 	{
