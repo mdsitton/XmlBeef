@@ -392,7 +392,7 @@ public class XmlDocument
 		}
 		mHasBom = StartsWithAnyBom(input);
 		mReader.Reset(owned, readerConfig, mNames);
-		return EndRead(Build(mReader, config));
+		return EndRead(Build(mReader, readerConfig));
 	}
 
 	/// @brief Replace the document's content with the XML document read from a stream, using ReadConfig.
@@ -416,30 +416,50 @@ public class XmlDocument
 			// The document keeps the whole source text anyway: read it all, then as memory input
 			let bytes = scope List<uint8>();
 			if (ReadShell.ReadStreamBytes(stream, config.MaxInputBytes, bytes) case .Err(let inputError))
-			{
-				Clear();
-				var error = XmlInput.Error(inputError);
-				error.SetSource(config.SourceName);
-				return .Err(error);
-			}
+				return .Err(FailBeforeRead(XmlInput.Error(inputError), config.SourceName));
 			return Read(StringView((char8*)bytes.Ptr, bytes.Count), config);
 		}
 		let readerConfig = BeginRead(config);
 		mReader.Reset(stream, readerConfig, mNames);
-		return EndRead(Build(mReader, config));
+		return EndRead(Build(mReader, readerConfig));
 	}
 
 	/// Clears the document for a read and returns the reader's config, naming the document's copy of the
 	/// source name.
 	XmlReadConfig BeginRead(XmlReadConfig config)
 	{
-		Clear();
-		mSourceName.Set(config.SourceName);
+		// Copy before Clear: config.SourceName may view mSourceName (e.g. doc.ReadFile(doc.SourceName)).
+		if (config.SourceName.IsEmpty)
+			Clear();
+		else
+		{
+			let sourceName = scope String(config.SourceName);
+			Clear();
+			mSourceName.Set(sourceName);
+		}
 		var readerConfig = config;
 		readerConfig.SourceName = mSourceName;
 		if (mReader == null)
 			mReader = new XmlReader();
 		return readerConfig;
+	}
+
+	/// Clears the document when a read fails before BeginRead, keeping the source name (which may view
+	/// mSourceName) on both the document and the error, as EndRead does.
+	XmlParseError FailBeforeRead(XmlParseError error, StringView sourceName)
+	{
+		if (sourceName.IsEmpty)
+			Clear();
+		else
+		{
+			let saved = scope String(sourceName);
+			Clear();
+			mSourceName.Set(saved);
+		}
+		var result = error;
+		if (!mSourceName.IsEmpty)
+			result.SetSource(mSourceName);
+		return result;
 	}
 
 	Result<void, XmlParseError> EndRead(Result<void, XmlParseError> result)
@@ -495,24 +515,14 @@ public class XmlDocument
 		{
 			let file = scope FileStream();
 			if (file.Open(path, .Read, .Read) case .Err)
-			{
-				Clear();
-				var error = XmlParseError(.IoError, "Cannot open the file", 0, 0, 0, 0);
-				error.SetSource(config.SourceName);
-				return .Err(error);
-			}
+				return .Err(FailBeforeRead(XmlParseError(.IoError, "Cannot open the file", 0, 0, 0, 0), config.SourceName));
 			return Read(file, config);
 		}
 		let bytes = scope List<uint8>();
 		// The whole file within MaxInputBytes (FormatCore's read shell: a larger file fails from its size
 		// before anything is read, one that grows while read stops at the limit)
 		if (ReadShell.ReadFileBytes(path, config.MaxInputBytes, bytes) case .Err(let inputError))
-		{
-			Clear();
-			var error = XmlInput.Error(inputError);
-			error.SetSource(config.SourceName);
-			return .Err(error);
-		}
+			return .Err(FailBeforeRead(XmlInput.Error(inputError), config.SourceName));
 		return ReadBytes(bytes, config);
 	}
 

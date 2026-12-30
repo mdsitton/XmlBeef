@@ -227,6 +227,116 @@ static class XmlDocumentTests
 	}
 
 	[Test]
+	public static void Read_SourceNameSelfAlias()
+	{
+		let name = "documents/config/settings.xml";
+		let doc = scope XmlDocument();
+		Test.Assert(doc.Read("<first/>", .() { SourceName = name }) case .Ok);
+		Test.Assert(doc.SourceName == name);
+
+		// Valid re-read with Positions: doc.SourceName and source ranges keep the name
+		Test.Assert(doc.Read("<second a=\"1\"/>", .() { MetadataMode = .Positions, SourceName = doc.SourceName }) case .Ok);
+		Test.Assert(doc.SourceName == name && doc.Root.Name == "second");
+		Test.Assert(doc.Root.TryGetSourceRange(let rootRange) && rootRange.mSource == name);
+		Test.Assert(doc.Root.Attributes[0].TryGetSourceRange(let attrRange) && attrRange.mSource == name);
+
+		// Invalid XML re-read: both the error and doc.SourceName keep the name
+		switch (doc.Read("<broken", .() { SourceName = doc.SourceName }))
+		{
+		case .Ok:
+			Test.FatalError("Expected a parse error");
+		case .Err(let error):
+			Test.Assert(error.mSource == name);
+			Test.Assert(error.ToString(.. scope .()).StartsWith("documents/config/settings.xml:1:"));
+		}
+		Test.Assert(doc.SourceName == name);
+
+		// PreserveStyle stream read error: both the error and doc.SourceName keep the name
+		switch (doc.Read(scope XmlStreamTests.TrickleStream("<longer/>", 4), .() { MetadataMode = .PreserveStyle, MaxInputBytes = 4, SourceName = doc.SourceName }))
+		{
+		case .Ok:
+			Test.FatalError("Expected the size limit");
+		case .Err(let error):
+			Test.Assert(error.mKind == .ResourceLimitExceeded && error.mSource == name);
+		}
+		Test.Assert(doc.SourceName == name);
+
+		switch (doc.Read(scope XmlStreamTests.TrickleStream("<longer/>", 4, 2), .() { MetadataMode = .PreserveStyle, SourceName = doc.SourceName }))
+		{
+		case .Ok:
+			Test.FatalError("Expected an I/O error");
+		case .Err(let error):
+			Test.Assert(error.mKind == .IoError && error.mSource == name);
+		}
+		Test.Assert(doc.SourceName == name);
+	}
+
+	[Test]
+	public static void ReadFile_SourceNameSelfAlias()
+	{
+		let path = scope String();
+		Path.GetTempFileName(path);
+		defer { File.Delete(path).IgnoreError(); }
+
+		Test.Assert(File.WriteAllText(path, "<first v=\"1\"/>") case .Ok);
+		let doc = scope XmlDocument();
+		Test.Assert(doc.ReadFile(path) case .Ok);
+		Test.Assert(doc.SourceName == path && doc.Root.GetInt32("v") == 1);
+
+		// Valid re-read using doc.SourceName (normal and streaming)
+		Test.Assert(File.WriteAllText(path, "<second v=\"2\"/>") case .Ok);
+		Test.Assert(doc.ReadFile(doc.SourceName) case .Ok);
+		Test.Assert(doc.SourceName == path && doc.Root.Name == "second" && doc.Root.GetInt32("v") == 2);
+
+		var streamConfig = XmlReadConfig();
+		streamConfig.StreamBufferBytes = 64;
+		streamConfig.MetadataMode = .Positions;
+		Test.Assert(doc.ReadFile(doc.SourceName, streamConfig) case .Ok);
+		Test.Assert(doc.SourceName == path && doc.Root.Name == "second");
+		Test.Assert(doc.Root.TryGetSourceRange(let range) && range.mSource == path);
+
+		// Invalid XML re-read using doc.SourceName (normal and streaming)
+		Test.Assert(File.WriteAllText(path, "<broken") case .Ok);
+		switch (doc.ReadFile(doc.SourceName))
+		{
+		case .Ok:
+			Test.FatalError("Expected a parse error");
+		case .Err(let error):
+			Test.Assert(error.mSource == path);
+		}
+		Test.Assert(doc.SourceName == path);
+
+		switch (doc.ReadFile(doc.SourceName, streamConfig))
+		{
+		case .Ok:
+			Test.FatalError("Expected a parse error");
+		case .Err(let error):
+			Test.Assert(error.mSource == path);
+		}
+		Test.Assert(doc.SourceName == path);
+
+		// Missing-file error using doc.SourceName (normal and StreamBufferBytes > 0)
+		Test.Assert(File.Delete(path) case .Ok);
+		switch (doc.ReadFile(doc.SourceName))
+		{
+		case .Ok:
+			Test.FatalError("Expected an I/O error");
+		case .Err(let error):
+			Test.Assert(error.mKind == .IoError && error.mSource == path);
+		}
+		Test.Assert(doc.SourceName == path);
+
+		switch (doc.ReadFile(doc.SourceName, streamConfig))
+		{
+		case .Ok:
+			Test.FatalError("Expected an I/O error");
+		case .Err(let error):
+			Test.Assert(error.mKind == .IoError && error.mSource == path);
+		}
+		Test.Assert(doc.SourceName == path);
+	}
+
+	[Test]
 	public static void Tables_FullThenEmptyElement()
 	{
 		// The attribute table exactly full (its first capacity is 16), then an element with none
