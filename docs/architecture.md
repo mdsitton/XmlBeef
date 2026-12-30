@@ -1,8 +1,8 @@
 # XmlBeef Architecture
 
 How XmlBeef works today and why. It is not a task list: open work is in [status.md](status.md), the
-phases still to come in [plan.md](plan.md), the XML rules in [spec-reference.md](spec-reference.md).
-Code conventions and Beef gotchas are in `AGENTS.md`.
+XML rules in [spec-reference.md](spec-reference.md), and the suites in
+[test-suites.md](test-suites.md). Code conventions and Beef gotchas are in `AGENTS.md`.
 
 ## 1. Overview
 
@@ -112,8 +112,8 @@ memory input decodes once into a buffer the reader owns and a stream decodes buf
 encoding the library does not know goes to `XmlReadConfig.EncodingConverter`, which gets the whole
 input (`XmlEncoding.Custom`; its output is validated like any input) or else is
 `UnsupportedEncoding`. `EncodingFallback = .Windows1252` reads undeclared input that is not valid
-UTF-8 as Windows-1252 (opt-in; a declaration always decides). Conflicts follow the author's decision
-(`plan.md` §9 item 6): a UTF-8 BOM wins over another ASCII-compatible declaration (the one suite
+UTF-8 as Windows-1252 (opt-in; a declaration always decides). Conflicts follow the author's
+decision: a UTF-8 BOM wins over another ASCII-compatible declaration (the one suite
 deviation, `hst-lhs-007`), reported by `XmlReader.EncodingWarning`/`XmlDocument.EncodingWarning`;
 a 16/32-bit document declaring an 8-bit encoding, or the reverse, is an error. Error positions are in
 UTF-8 terms with line and column, and decoding errors name the byte and the encoding.
@@ -176,8 +176,8 @@ Line ends are normalized in the document only: a CR in replacement text came fro
 data. Recursion is caught by an `mExpanding` flag per entity (No Recursion), depth by
 `MaxEntityDepth`; every push adds the replacement text's length to the expansion count, checked
 against `MaxEntityExpansionBytes` and, past `EntityAmplificationThreshold`, against
-`MaxEntityAmplification` times the document read so far, up to the end of the outermost reference
-(`plan.md` §9 item 9): the same from memory and from a stream whatever its buffer, and input after
+`MaxEntityAmplification` times the document read so far, up to the end of the outermost reference:
+the same from memory and from a stream whatever its buffer, and input after
 the reference cannot dilute it. The window's coordinates (`mData`, `mBase`, `mPos`, `mEnd`, `mRetain`)
 are one `InputWindow` to a frame: `SaveWindow` and `RestoreWindow` are the one place that lists them,
 used by `PushFrame`, `PopFrame` and collect-errors' unwinding (review A01; R05 was a frame that did
@@ -524,7 +524,7 @@ One contract for everything the document hands out (review A04):
 
 ## 5. Writing
 
-`XmlDocument.Write` gives the canonical form (plan.md §4.11): the declaration (version as read,
+`XmlDocument.Write` gives the canonical form: the declaration (version as read,
 `encoding="UTF-8"`, standalone if given), the DOCTYPE with its internal subset verbatim (it keeps the
 entity and ATTLIST context, so skipped references are written back as `&name;` and defaulted
 attributes are left to it), comments, PIs (`<?t?>` without data), CDATA sections (split at `]]>`),
@@ -544,7 +544,7 @@ OUTPUT files of the selection both ways.
 
 ## 6. Typed mapping (`[XmlObject]`)
 
-KdlBeef's `[KdlObject]` design (`plan.md` §4.12) with XML's roles.
+KdlBeef's `[KdlObject]` design with XML's roles.
 
 - **Two stages (FormatCore's mapping driver).** `[XmlObject]`'s `ApplyToType` (`XmlSerializerCodeGen
   .Emit`) emits only signatures, `XmlElementName`, `XmlElementNamespace` and FormatCore's
@@ -600,7 +600,7 @@ KdlBeef's `[KdlObject]` design (`plan.md` §4.12) with XML's roles.
   checks a TypedEntries entry's type and lets the last of repeated keys win; writing
   (`XmlMapWriter`) indexes the entries by key once, updates each in place, appends new keys with
   their neighbors' indentation, removes the rest, and reports a key that cannot be written as a name.
-- **Names and namespaces.** Names are as declared by default (`plan.md` §9 item 10), with
+- **Names and namespaces.** Names are as declared by default, with
   `CamelCase`, `KebabCase`, `SnakeCase` and `Lower` policies per type, `[XmlName]` per field and
   `[XmlAlias]` for older names (read; renamed when written). A type's `Namespace` applies to its
   element and its fields' child elements; attributes are in no namespace unless `[XmlName(…,
